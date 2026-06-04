@@ -1,0 +1,176 @@
+package provider
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/steverice/terraform-provider-harmony/internal/harmony"
+)
+
+var (
+	_ resource.Resource                = (*buttonMapResource)(nil)
+	_ resource.ResourceWithConfigure   = (*buttonMapResource)(nil)
+	_ resource.ResourceWithImportState = (*buttonMapResource)(nil)
+)
+
+// NewButtonMapResource constructs the harmony_button_map resource.
+func NewButtonMapResource() resource.Resource { return &buttonMapResource{} }
+
+type buttonMapResource struct {
+	client *harmony.Client
+}
+
+type buttonMapModel struct {
+	ID         types.String  `tfsdk:"id"`
+	ActivityID types.String  `tfsdk:"activity_id"`
+	DeviceID   types.String  `tfsdk:"device_id"`
+	SurfaceID  types.String  `tfsdk:"surface_id"`
+	Buttons    []buttonModel `tfsdk:"button"`
+}
+
+type buttonModel struct {
+	Group   types.String `tfsdk:"group"`
+	Name    types.String `tfsdk:"name"`
+	Device  types.String `tfsdk:"device"`
+	Command types.String `tfsdk:"command"`
+}
+
+func (r *buttonMapResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_button_map"
+}
+
+func (r *buttonMapResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		MarkdownDescription: "A button map for one activity (or device) + surface. Pull-modify-save: buttons not listed " +
+			"are carried through from current state, never wiped. v1 models the primary-press device-command case.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "Cloud button-map id (ButtonMapId).",
+			},
+			"activity_id": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Activity this map belongs to (ActivityButtonMap). Mutually exclusive with device_id.",
+			},
+			"device_id": schema.StringAttribute{
+				Optional:            true,
+				MarkdownDescription: "Device this map belongs to (DeviceButtonMap). Mutually exclusive with activity_id.",
+			},
+			"surface_id": schema.StringAttribute{
+				Required:            true,
+				MarkdownDescription: "Remote surface id (SurfaceId).",
+			},
+		},
+		Blocks: map[string]schema.Block{
+			"button": schema.ListNestedBlock{
+				MarkdownDescription: "A button binding (primary press = a device command).",
+				NestedObject: schema.NestedBlockObject{
+					Attributes: map[string]schema.Attribute{
+						"group": schema.StringAttribute{
+							Required:            true,
+							MarkdownDescription: "Function group (FunctionGroupType), e.g. ColoredButtons, Volume.",
+						},
+						"name": schema.StringAttribute{
+							Required:            true,
+							MarkdownDescription: "Button name within the group, e.g. Red, VolumeUp.",
+						},
+						"device": schema.StringAttribute{
+							Required:            true,
+							MarkdownDescription: "Target device id the command is sent to.",
+						},
+						"command": schema.StringAttribute{
+							Required:            true,
+							MarkdownDescription: "Command name on the device, e.g. Direct.",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func (r *buttonMapResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	if req.ProviderData == nil {
+		return
+	}
+	client, ok := req.ProviderData.(*harmony.Client)
+	if !ok {
+		resp.Diagnostics.AddError("Unexpected provider data", fmt.Sprintf("expected *harmony.Client, got %T", req.ProviderData))
+		return
+	}
+	r.client = client
+}
+
+func (r *buttonMapResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var plan buttonMapModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.client.SaveButtonMaps(toButtonMaps(plan)); err != nil {
+		resp.Diagnostics.AddError("SaveButtonMaps failed", err.Error())
+		return
+	}
+	if plan.ID.IsUnknown() || plan.ID.IsNull() {
+		plan.ID = types.StringValue("pending") // real id assigned from the saved map once CRUD is wired
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+func (r *buttonMapResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var state buttonMapModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if _, err := r.client.GetButtonMaps(state.ActivityID.ValueString()); err != nil {
+		resp.Diagnostics.AddWarning("GetButtonMaps unavailable", err.Error())
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+func (r *buttonMapResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan buttonMapModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.client.SaveButtonMaps(toButtonMaps(plan)); err != nil {
+		resp.Diagnostics.AddError("SaveButtonMaps failed", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+func (r *buttonMapResource) Delete(_ context.Context, _ resource.DeleteRequest, _ *resource.DeleteResponse) {
+	// Restoring to default (RestoreToDefaultButtonMaps) would go here; no-op for the scaffold.
+}
+
+func (r *buttonMapResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
+
+func toButtonMaps(m buttonMapModel) []harmony.ButtonMap {
+	bm := harmony.ButtonMap{
+		ActivityID: m.ActivityID.ValueString(),
+		DeviceID:   m.DeviceID.ValueString(),
+		SurfaceID:  m.SurfaceID.ValueString(),
+	}
+	for _, b := range m.Buttons {
+		bm.Buttons = append(bm.Buttons, harmony.RemoteButton{
+			Group: b.Group.ValueString(),
+			Name:  b.Name.ValueString(),
+			Action: harmony.ButtonAction{
+				Type:     "ButtonCommandAction",
+				DeviceID: b.Device.ValueString(),
+				Command:  b.Command.ValueString(),
+			},
+		})
+	}
+	return []harmony.ButtonMap{bm}
+}

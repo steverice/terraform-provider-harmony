@@ -1,0 +1,23 @@
+# Go build output
+/terraform-provider-harmony
+*.test
+*.out
+/dist/
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# Local / editor
+.idea/
+.vscode/
+.DS_Store
+
+# Secrets — NEVER commit MyHarmony credentials or real tfvars
+*.tfvars
+!*.tfvars.example
+.harmonyrc
