@@ -101,13 +101,7 @@ type ButtonAction struct {
 // ---- Authoring operations (gated stubs) ----
 // Real SOAP wiring lands with the PoC; until then each refuses unless AllowLive.
 
-func (c *Client) login() error {
-	if !c.cfg.AllowLive {
-		return ErrLiveGated
-	}
-	// TODO: AuthenticationService.Login(email, password, true) -> forms-auth cookie in c.http.Jar.
-	return errors.New("harmony: Login not yet implemented")
-}
+// Login (the martiniweb LIP + Security.svc cookie sign-in flow) is implemented in auth.go.
 
 // GetActivities reads activities (ActivityManager.GetActivities).
 func (c *Client) GetActivities() ([]Activity, error) {
