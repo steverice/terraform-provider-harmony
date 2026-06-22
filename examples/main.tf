@@ -1,8 +1,12 @@
-# Example: declaratively manage the "Dover Den" Harmony Hub config.
+# Example: how to use the `steverice/harmony` provider.
 #
-# This drives the OWNER'S OWN MyHarmony account via the same authenticated cloud
-# path the official app uses (no MITM, no reverse-engineered blob). The cloud
-# compiles server-side; the hub pulls the result. See the design spec:
+# This is a GENERIC usage example with placeholder IDs. The real-world home-IT config
+# that drives an actual hub lives in the `home-harmony` package (~/code/home-harmony,
+# terraform/), which consumes this provider by source address.
+#
+# The provider drives the OWNER'S OWN MyHarmony account via the same authenticated cloud
+# path the official app uses (no MITM, no reverse-engineered blob). The cloud compiles
+# server-side; the hub pulls the result. See the design spec:
 #   ~/code/agent-specs/2026-06-03-harmony-cloud-edit-iac-design.md
 
 terraform {
@@ -25,41 +29,40 @@ provider "harmony" {
   email     = var.harmony_email
   password  = var.harmony_password
   remote_id = "REPLACE_WITH_REMOTE_ID" # from data.harmony_config.current
-  hub_ip    = "192.168.1.8"            # for local post-sync verification (read-only websocket)
+  hub_ip    = "192.168.0.10"           # for local post-sync verification (read-only websocket)
 }
 
 # Read current cloud config — use for import and drift inspection.
 data "harmony_config" "current" {}
 
-# --- A button remap inside "Watch TV/Movies" (activity 50937027) ---------------
-# Point the red colored-button at the Denon AVR's "Direct" command.
+# --- A button remap inside an activity ----------------------------------------
 # button maps are pull-modify-save: unlisted buttons are carried through from
 # current state, never wiped.
-resource "harmony_button_map" "watch_tv" {
-  activity_id = "50937027" # Watch TV/Movies
+resource "harmony_button_map" "example" {
+  activity_id = "00000000" # an activity id from data.harmony_config.current
   surface_id  = data.harmony_config.current.default_surface_id
 
   button {
     group   = "ColoredButtons"
     name    = "Red"
-    device  = "81085017" # Denon AVR-X2800H
+    device  = "00000001" # a device id from data.harmony_config.current
     command = "Direct"
   }
 }
 
-# --- An activity-level edit: rename + reorder ----------------------------------
-resource "harmony_activity" "aux" {
-  id    = "52628470"
-  name  = "Apple TV" # rename from "AUX"
-  order = 3
+# --- An activity-level edit: rename + reorder + roles -------------------------
+resource "harmony_activity" "example" {
+  id    = "00000002"
+  name  = "Example Activity"
+  order = 1
 
   role {
     type   = "DisplayActivityRole"
-    device = "66589656" # LG OLED
+    device = "00000003" # display device id
   }
   role {
     type   = "VolumeActivityRole"
-    device = "81085017" # Denon AVR
+    device = "00000001" # AVR device id
   }
 }
 
@@ -71,8 +74,8 @@ resource "harmony_sync" "hub" {
 
   lifecycle {
     replace_triggered_by = [
-      harmony_button_map.watch_tv,
-      harmony_activity.aux,
+      harmony_button_map.example,
+      harmony_activity.example,
     ]
   }
 }

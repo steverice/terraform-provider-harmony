@@ -56,12 +56,14 @@ Point Terraform at the local binary (no registry publish) via `~/.terraformrc`:
 
 ```hcl
 provider_installation {
-  dev_overrides { "steverice/harmony" = "/Users/smrice/code/harmony" }
+  dev_overrides { "steverice/harmony" = "/Users/smrice/code/terraform-provider-harmony" }
   direct {}
 }
 ```
 
-Then `terraform plan` in `examples/` uses the locally built provider.
+Then `terraform plan` in `examples/` uses the locally built provider. The real-world
+home-IT config that consumes this provider lives in the **`home-harmony`** package
+(`~/code/home-harmony`, `terraform/`) — this repo is just the tool.
 
 ## Safety
 
