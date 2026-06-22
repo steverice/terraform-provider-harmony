@@ -1,0 +1,25 @@
+---
+# golangci-lint v2 config. Mirrors the lint posture used by terraform-provider-unifi.
+# Run: golangci-lint run   (or `make lint`, which invokes it when installed).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosimple
+    - govet
+    - ineffassign
+    - makezero
+    - misspell
+    - nakedret
+    - nilerr
+    - staticcheck
+    - unconvert
+    - unused
+
+run:
+  timeout: 5m
+
+formatters:
+  enable:
+    - gofmt

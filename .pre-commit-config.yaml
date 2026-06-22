@@ -1,0 +1,37 @@
+# Pre-commit hooks. Install: pre-commit install --hook-type commit-msg --hook-type pre-commit
+# Go-adapted from the python-project skill's template (gofmt/go vet/go build replace
+# ruff/ty; commit-message linting is conventional-commits + gitmoji as in the skill).
+repos:
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: gofmt
+        entry: bash -c 'u="$(gofmt -l -s .)"; if [ -n "$u" ]; then echo "gofmt needed:"; echo "$u"; exit 1; fi'
+        language: system
+        types: [go]
+        pass_filenames: false
+      - id: go-vet
+        name: go vet
+        entry: go vet ./...
+        language: system
+        types: [go]
+        pass_filenames: false
+      - id: go-build
+        name: go build
+        entry: go build ./...
+        language: system
+        types: [go]
+        pass_filenames: false
+
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.16.4
+    hooks:
+      - id: commitizen
+        stages: [commit-msg]
+        additional_dependencies: [cz-conventional-gitmoji]
+
+  - repo: https://github.com/ljnsn/cz-conventional-gitmoji
+    rev: v0.7.0
+    hooks:
+      - id: conventional-gitmoji
+        stages: [commit-msg]

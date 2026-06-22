@@ -88,3 +88,19 @@ This is interoperability work on the owner's **own hardware and own account**
 statically decompiling the owner's own MyHarmony client; the runtime path is the
 owner's own authenticated account login. No traffic interception, TLS-pinning bypass,
 credential capture, or signature forging is used or required.
+
+## Development
+
+```sh
+make help     # list targets
+make check    # lint + unit tests (run before every commit)
+make format   # auto-fix gofmt
+```
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, commit conventions (conventional
+commits + gitmoji), and the PR process, and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the
+design. Agent-oriented notes are in [`AGENTS.md`](AGENTS.md).
+
+## License
+
+[MPL-2.0](LICENSE).
