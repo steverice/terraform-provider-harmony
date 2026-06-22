@@ -1,0 +1,6 @@
+# Tool-version pinning for home-harmony. Managed by mise.
+# go.mod requires go >= 1.25.0; pin the installed toolchain that satisfies it.
+
+go 1.26.0
+terraform 1.15.1
+just 1.50.0
