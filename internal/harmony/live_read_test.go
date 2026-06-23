@@ -11,10 +11,13 @@ import (
 //
 // It is SKIPPED unless HARMONY_ALLOW_LIVE=1, so a normal `go test` (and the pre-commit hook)
 // never contacts the live service. It makes reads only — AllowWrites stays false, so the
-// write gate would refuse any mutating op even if one were reached. Invoke explicitly:
+// write gate would refuse any mutating op even if one were reached. Invoke explicitly,
+// reading creds back via the home-IT `op` wrapper (read-only service account, non-interactive;
+// `op item get … --fields label=… --reveal`, NOT `op read op://…` which breaks on the parens):
 //
-//	export HARMONY_EMAIL="$(OP_SKIP_SA=1 op read 'op://HA/MyHarmony/username')"
-//	export HARMONY_PASSWORD="$(OP_SKIP_SA=1 op read 'op://HA/MyHarmony/password')"
+//	V="Home Infrastructure"; I="MyHarmony (home-harmony)"
+//	export HARMONY_EMAIL="$(op item get "$I" --vault "$V" --fields label=username --reveal)"
+//	export HARMONY_PASSWORD="$(op item get "$I" --vault "$V" --fields label=password --reveal)"
 //	HARMONY_ALLOW_LIVE=1 go test ./internal/harmony/ -run TestLiveReadValidation -v
 //
 // Optionally set HARMONY_REMOTE_ID and HARMONY_ACTIVITY_ID (else the first activity is used).
