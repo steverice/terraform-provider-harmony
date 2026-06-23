@@ -149,11 +149,16 @@ func parseButtonMaps(body []byte) ([]ButtonMap, error) {
 	return out, nil
 }
 
-// GetButtonMaps reads the button maps for an activity (UserButtonMappingManager.GetButtonMaps)
-// for import + drift inspection and as the read half of the pull-modify-save write path. The
-// live call is gated inside soapCall (refuses unless AllowLive).
-func (c *Client) GetButtonMaps(activityID string) ([]ButtonMap, error) {
-	body, err := buildGetButtonMapsRequest(activityID)
+// GetButtonMaps reads the account's button maps (UserButtonMappingManager.GetButtonMaps, keyed
+// by the device ids + skin/account/surface from the GetMyHousehold bootstrap) for import +
+// drift inspection and as the read half of the pull-modify-save write path. The live call is
+// gated inside soapCall (refuses unless AllowLive).
+func (c *Client) GetButtonMaps() ([]ButtonMap, error) {
+	h, err := c.household()
+	if err != nil {
+		return nil, err
+	}
+	body, err := buildGetButtonMapsRequest(h.DeviceIDs, h.SkinID, h.AccountID, h.SurfaceID)
 	if err != nil {
 		return nil, err
 	}

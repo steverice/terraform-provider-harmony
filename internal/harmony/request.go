@@ -77,32 +77,35 @@ func buildSimpleGetActivitiesRequest(accountID string) (string, error) {
 		TempuriNS, idValueXML(accountID)), nil
 }
 
-// stringList serializes a WCF List<string> parameter: each item is a <string> in the
-// Microsoft serialization Arrays namespace.
-type stringList struct {
-	Items []string `xml:"http://schemas.microsoft.com/2003/10/Serialization/Arrays string"`
+// escapeXML returns s with XML special characters escaped for use in element text.
+func escapeXML(s string) string {
+	var b strings.Builder
+	xml.EscapeText(&b, []byte(s))
+	return b.String()
 }
 
-// getButtonMapsRequest is the SOAP body for UserButtonMappingManager.GetButtonMaps. The full
-// op takes (deviceIds, activityIds, remoteSkinId, accountId, surfaceId); v1 filters by
-// activity only and lets the session/defaults cover the rest. The omitted parameters and the
-// exact parameter element names are flagged for live validation at PoC time (design spec §7).
-type getButtonMapsRequest struct {
-	XMLName     xml.Name
-	ActivityIDs stringList `xml:"activityIds"`
-}
-
-// buildGetButtonMapsRequest builds the GetButtonMaps body filtered to a single activity.
-func buildGetButtonMapsRequest(activityID string) (string, error) {
-	req := getButtonMapsRequest{
-		XMLName:     xml.Name{Space: TempuriNS, Local: "GetButtonMaps"},
-		ActivityIDs: stringList{Items: []string{activityID}},
+// buildGetButtonMapsRequest builds UserButtonMappingManager.GetButtonMaps(deviceIds,
+// activityIds, remoteSkinId, accountId, surfaceId) — per the WSDL's 5-part signature, all from
+// the GetMyHousehold bootstrap. deviceIds is an abstractIds collection of AbstractId items,
+// each an Id wrapper typed (i:type) as the concrete DeviceId; activityIds is left nil (read all
+// maps for the devices); skin/surface are plain strings; accountId is an Id wrapper. Matches
+// congruity's GetButtonMaps call.
+func buildGetButtonMapsRequest(deviceIDs []string, skinID, accountID, surfaceID string) (string, error) {
+	var ids strings.Builder
+	for _, id := range deviceIDs {
+		ids.WriteString(fmt.Sprintf(
+			`<AbstractId xmlns="%s" i:type="x:DeviceId"><IsPersisted>true</IsPersisted><Value i:type="d:long">%s</Value></AbstractId>`,
+			DCCommon, escapeXML(id)))
 	}
-	out, err := xml.Marshal(req)
-	if err != nil {
-		return "", err
-	}
-	return string(out), nil
+	return fmt.Sprintf(`<GetButtonMaps xmlns="%s" xmlns:i="%s" xmlns:d="%s" xmlns:x="%s">`+
+		`<deviceIds>%s</deviceIds>`+
+		`<activityIds i:nil="true"/>`+
+		`<remoteSkinId>%s</remoteSkinId>`+
+		`<accountId>%s</accountId>`+
+		`<surfaceId>%s</surfaceId>`+
+		`</GetButtonMaps>`,
+		TempuriNS, xsiNS, xsdNS, DCCommon, ids.String(),
+		escapeXML(skinID), idValueXML(accountID), escapeXML(surfaceID)), nil
 }
 
 // setRemoteSyncRequest is the SOAP body for SetRemoteSyncRequired(remoteId, syncRequired).

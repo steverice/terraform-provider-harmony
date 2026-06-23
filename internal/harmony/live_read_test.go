@@ -96,5 +96,7 @@ func TestLiveReadValidation(t *testing.T) {
 		dump("SimpleGetActivities", EndpointUserAccountDirector, ActionSimpleGetActivities, sga)
 		gd, _ := buildGetDevicesRequest(h.DeviceIDs)
 		dump("GetDevices", EndpointDeviceManager, ActionGetDevices, gd)
+		gbm, _ := buildGetButtonMapsRequest(h.DeviceIDs, h.SkinID, h.AccountID, h.SurfaceID)
+		dump("GetButtonMaps", EndpointButtonMapping, ActionGetButtonMaps, gbm)
 	}
 }

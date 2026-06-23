@@ -128,7 +128,7 @@ func (r *buttonMapResource) Read(ctx context.Context, req resource.ReadRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if _, err := r.client.GetButtonMaps(state.ActivityID.ValueString()); err != nil {
+	if _, err := r.client.GetButtonMaps(); err != nil {
 		resp.Diagnostics.AddWarning("GetButtonMaps unavailable", err.Error())
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)

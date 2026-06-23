@@ -61,7 +61,7 @@ func TestGatedCallsRefuse(t *testing.T) {
 	if _, err := c.soapCall(EndpointRemoteManager, ActionGetSyncStatus, "<x/>"); err != ErrLiveGated {
 		t.Errorf("soapCall(): got %v, want ErrLiveGated", err)
 	}
-	if _, err := c.GetButtonMaps("123"); err != ErrLiveGated {
+	if _, err := c.GetButtonMaps(); err != ErrLiveGated {
 		t.Errorf("GetButtonMaps(): got %v, want ErrLiveGated", err)
 	}
 }
