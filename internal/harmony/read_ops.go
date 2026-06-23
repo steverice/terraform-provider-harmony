@@ -5,12 +5,11 @@ import (
 	"strings"
 )
 
-// Read ops pull the cloud-canonical config for import + drift detection. Response parsing
-// matches on XML local names (ignoring namespace prefixes) and tolerates unknown elements,
-// so it is robust to namespace details and to fields the provider does not model. The
-// specific member element names below are best-derived from the local config dump + the
-// DataContract conventions and are flagged for live validation at PoC time (design spec §7);
-// a wrong guess parses as a zero value rather than an error, so confirm against a live read.
+// Read ops pull the cloud-canonical config for import + drift detection. The element names and
+// structures below are validated against the live MyHarmony service (see TestLiveReadValidation
+// + the per-parser sanitized goldens). Parsing matches on XML local names (ignoring namespace
+// prefixes) and tolerates unknown elements, so it is robust to namespace details and to fields
+// the provider does not model. All reads are account-scoped via the GetMyHousehold bootstrap.
 
 // parseActivities extracts the editable activity surface from a SimpleGetActivities response
 // (validated live): id, name, order, and the polymorphic roles (the role subtype comes from
@@ -104,27 +103,31 @@ func stripNSPrefix(s string) string {
 	return s
 }
 
-// parseButtonMaps extracts the editable button-binding surface from a GetButtonMaps response.
-// Maps and buttons are polymorphic (AbstractButtonMap / AbstractRemoteButton with xsi:type
-// subtypes); the action subtype is normalized from its xsi:type to a local name. Element
-// names (FunctionGroup, the collection item names, the Action nesting) are best-derived and
-// flagged for live validation at PoC time (design spec §7).
+// parseButtonMaps extracts the editable button-binding surface from a GetButtonMaps response
+// (validated live). Maps and buttons are polymorphic (AbstractButtonMap{Device,Activity} /
+// AbstractRemoteButton{Hard,Soft}); the button's primary-press binding is ButtonAction (its
+// subtype, e.g. ButtonCommandAction, comes from the xsi:type discriminator). Each id is the
+// Id{Value} wrapper; the button is keyed by FunctionGroupType + ButtonKey.
 func parseButtonMaps(body []byte) ([]ButtonMap, error) {
 	var env struct {
 		Maps []struct {
-			ID         string `xml:"Id"`
-			ActivityID string `xml:"ActivityId"`
-			DeviceID   string `xml:"DeviceId"`
-			SurfaceID  string `xml:"SurfaceId"`
-			Buttons    []struct {
-				Group  string `xml:"FunctionGroup"`
-				Name   string `xml:"Name"`
-				Action struct {
-					Type     string `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
-					DeviceID string `xml:"DeviceId"`
-					Command  string `xml:"Command"`
-				} `xml:"Action"`
-			} `xml:"Buttons>AbstractRemoteButton"`
+			// ButtonMapId / SurfaceId are empty on a DeviceButtonMap; ButtonMapIdentifier
+			// (e.g. "device_46091040") is the stable id.
+			Identifier string    `xml:"ButtonMapIdentifier"`
+			SurfaceID  string    `xml:"SurfaceId"`
+			DeviceID   idWrapper `xml:"DeviceId"`
+			ActivityID idWrapper `xml:"ActivityId"` // present on ActivityButtonMap only
+			Buttons    struct {
+				Button []struct {
+					Group  string `xml:"FunctionGroupType"`
+					Key    string `xml:"ButtonKey"`
+					Action struct {
+						Type     string    `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
+						DeviceID idWrapper `xml:"DeviceId"`
+						Command  string    `xml:"CommandName"`
+					} `xml:"ButtonAction"`
+				} `xml:"AbstractRemoteButton"`
+			} `xml:"Buttons"`
 		} `xml:"Body>GetButtonMapsResponse>GetButtonMapsResult>AbstractButtonMap"`
 	}
 	if err := xml.Unmarshal(body, &env); err != nil {
@@ -132,14 +135,14 @@ func parseButtonMaps(body []byte) ([]ButtonMap, error) {
 	}
 	out := make([]ButtonMap, len(env.Maps))
 	for i, m := range env.Maps {
-		bm := ButtonMap{ID: m.ID, ActivityID: m.ActivityID, DeviceID: m.DeviceID, SurfaceID: m.SurfaceID}
-		for _, b := range m.Buttons {
+		bm := ButtonMap{ID: m.Identifier, ActivityID: m.ActivityID.Value, DeviceID: m.DeviceID.Value, SurfaceID: m.SurfaceID}
+		for _, b := range m.Buttons.Button {
 			bm.Buttons = append(bm.Buttons, RemoteButton{
 				Group: b.Group,
-				Name:  b.Name,
+				Name:  b.Key,
 				Action: ButtonAction{
 					Type:     stripNSPrefix(b.Action.Type),
-					DeviceID: b.Action.DeviceID,
+					DeviceID: b.Action.DeviceID.Value,
 					Command:  b.Action.Command,
 				},
 			})

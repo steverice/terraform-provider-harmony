@@ -25,8 +25,49 @@ func serveSOAP(t *testing.T, responseBody string) (*httptest.Server, *string, *s
 	return srv, &gotAction, &gotBody
 }
 
-// TestParseButtonMaps is added after the live GetButtonMaps shape is captured (re-grounding in
-// progress); the old activity-filter golden was removed with the request-shape change.
+// TestParseButtonMaps drives the parser off a sanitized GetButtonMaps response (real structure
+// validated live): a DeviceButtonMap keyed by ButtonMapIdentifier + the Id{Value} DeviceId, and
+// a button (FunctionGroupType + ButtonKey) whose primary ButtonAction is a ButtonCommandAction.
+func TestParseButtonMaps(t *testing.T) {
+	c := `http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.Common.Contracts.Data`
+	id := func(v string) string {
+		return `<a:DeviceId xmlns:b="` + c + `"><b:Value>` + v + `</b:Value></a:DeviceId>`
+	}
+	resp := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
+		`<GetButtonMapsResponse xmlns="http://tempuri.org/">` +
+		`<GetButtonMapsResult xmlns:a="` + DCUserButtonMapping + `" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">` +
+		`<a:AbstractButtonMap i:type="a:DeviceButtonMap">` +
+		`<a:ButtonMapIdentifier>device_46091040</a:ButtonMapIdentifier>` + id("46091040") +
+		`<a:Buttons>` +
+		`<a:AbstractRemoteButton i:type="a:HardRemoteButton">` +
+		`<a:FunctionGroupType>Default</a:FunctionGroupType><a:ButtonKey>Menu</a:ButtonKey>` +
+		`<a:ButtonAction i:type="a:ButtonCommandAction"><a:CommandName>Menu</a:CommandName>` + id("46091040") + `</a:ButtonAction>` +
+		`</a:AbstractRemoteButton>` +
+		`</a:Buttons></a:AbstractButtonMap>` +
+		`</GetButtonMapsResult></GetButtonMapsResponse></s:Body></s:Envelope>`
+
+	maps, err := parseButtonMaps([]byte(resp))
+	if err != nil {
+		t.Fatalf("parseButtonMaps: %v", err)
+	}
+	if len(maps) != 1 {
+		t.Fatalf("got %d maps, want 1", len(maps))
+	}
+	m := maps[0]
+	if m.ID != "device_46091040" || m.DeviceID != "46091040" {
+		t.Errorf("map = {ID:%q DeviceID:%q}, want {device_46091040 46091040}", m.ID, m.DeviceID)
+	}
+	if len(m.Buttons) != 1 {
+		t.Fatalf("got %d buttons, want 1", len(m.Buttons))
+	}
+	b := m.Buttons[0]
+	if b.Group != "Default" || b.Name != "Menu" {
+		t.Errorf("button = {Group:%q Name:%q}, want {Default Menu}", b.Group, b.Name)
+	}
+	if b.Action.Type != "ButtonCommandAction" || b.Action.DeviceID != "46091040" || b.Action.Command != "Menu" {
+		t.Errorf("action = %+v, want {ButtonCommandAction 46091040 Menu}", b.Action)
+	}
+}
 
 // TestParseDevices drives the parser off a sanitized GetDevices response (real structure
 // validated live, synthetic ids): the Id{Value} wrapper + Manufacturer/Model.

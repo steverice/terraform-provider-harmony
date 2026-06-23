@@ -72,6 +72,22 @@ func TestLiveReadValidation(t *testing.T) {
 		t.Logf("  %q %q (id=%s)", d.Manufacturer, d.Model, d.ID)
 	}
 
+	t.Log("== GetButtonMaps (typed) ==")
+	maps, err := c.GetButtonMaps()
+	if err != nil {
+		t.Errorf("GetButtonMaps: %v", err)
+	}
+	t.Logf("parsed %d button maps", len(maps))
+	for _, m := range maps {
+		t.Logf("  map id=%s device=%s buttons=%d", m.ID, m.DeviceID, len(m.Buttons))
+		for j, b := range m.Buttons {
+			if j >= 2 {
+				break
+			}
+			t.Logf("    button group=%s key=%s -> %s device=%s cmd=%s", b.Group, b.Name, b.Action.Type, b.Action.DeviceID, b.Action.Command)
+		}
+	}
+
 	// HARMONY_DUMP_RAW=1 dumps the raw account-scoped response bodies (in-package, via soapCall)
 	// so the real element names / namespaces can be read off ground truth and the parsers built.
 	// Off by default — the bodies contain the account's own config.

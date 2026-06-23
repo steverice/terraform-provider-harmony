@@ -97,9 +97,11 @@ func buildGetButtonMapsRequest(deviceIDs []string, skinID, accountID, surfaceID 
 			`<AbstractId xmlns="%s" i:type="x:DeviceId"><IsPersisted>true</IsPersisted><Value i:type="d:long">%s</Value></AbstractId>`,
 			DCCommon, escapeXML(id)))
 	}
+	// activityIds must be an EMPTY collection (<activityIds/>), NOT i:nil — the service faults
+	// 1000 on a nil activityIds (confirmed live). Empty = no activity filter (all maps).
 	return fmt.Sprintf(`<GetButtonMaps xmlns="%s" xmlns:i="%s" xmlns:d="%s" xmlns:x="%s">`+
 		`<deviceIds>%s</deviceIds>`+
-		`<activityIds i:nil="true"/>`+
+		`<activityIds/>`+
 		`<remoteSkinId>%s</remoteSkinId>`+
 		`<accountId>%s</accountId>`+
 		`<surfaceId>%s</surfaceId>`+
