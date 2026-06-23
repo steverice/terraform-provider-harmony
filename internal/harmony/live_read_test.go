@@ -43,6 +43,30 @@ func TestLiveReadValidation(t *testing.T) {
 	}
 	t.Log("login OK — session cookies acquired")
 
+	// HARMONY_DUMP_RAW=1 dumps the raw SOAP response bodies (in-package, via soapCall) so the
+	// real element names / namespaces / fault text can be read off ground truth and the flagged
+	// guesses corrected. Off by default — the bodies contain the account's own config.
+	if os.Getenv("HARMONY_DUMP_RAW") == "1" {
+		dump := func(label, endpoint, action, body string) {
+			raw, err := c.soapCall(endpoint, action, body)
+			if err != nil {
+				t.Logf("RAW %s: soapCall error: %v", label, err)
+				return
+			}
+			s := string(raw)
+			if len(s) > 6000 {
+				s = s[:6000] + "\n…(truncated)"
+			}
+			t.Logf("RAW %s (%d bytes):\n%s", label, len(raw), s)
+		}
+		ga, _ := buildEmptyRequest("GetActivities")
+		dump("GetActivities", EndpointActivityManager, ActionGetActivities, ga)
+		gd, _ := buildEmptyRequest("GetMyDevices")
+		dump("GetMyDevices", EndpointDeviceManager, ActionGetMyDevices, gd)
+		gb, _ := buildGetButtonMapsRequest("50937027") // a known activity id from the local dump
+		dump("GetButtonMaps", EndpointButtonMapping, ActionGetButtonMaps, gb)
+	}
+
 	t.Log("== GetActivities ==")
 	acts, err := c.GetActivities()
 	if err != nil {

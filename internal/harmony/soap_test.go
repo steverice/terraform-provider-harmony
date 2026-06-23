@@ -1,6 +1,12 @@
 package harmony
 
-import "testing"
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestSoapEnvelope(t *testing.T) {
 	got := soapEnvelope(`<Ping xmlns="http://tempuri.org/"/>`)
@@ -19,6 +25,28 @@ func TestSoapFault(t *testing.T) {
 		`</s:Fault></s:Body></s:Envelope>`)
 	if got := soapFault(body); got != "Access is denied." {
 		t.Errorf("soapFault = %q, want %q", got, "Access is denied.")
+	}
+}
+
+// TestSoapCallDetectsInBodyFault: WCF can return a SOAP Fault with HTTP 200. soapCall must
+// surface that as an error (with the faultstring) rather than passing the fault body through as
+// success — otherwise the typed parsers silently see zero results. (Found live: GetActivities
+// returned <s:Fault><faultstring>1000</faultstring></s:Fault> at HTTP 200 and parsed to empty.)
+func TestSoapCallDetectsInBodyFault(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/xml; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>`+
+			`<s:Fault><faultcode>s:Client</faultcode><faultstring xml:lang="en-US">1000</faultstring></s:Fault>`+
+			`</s:Body></s:Envelope>`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true})
+	if _, err := c.soapCall(EndpointActivityManager, ActionGetActivities, "<x/>"); err == nil {
+		t.Fatal("soapCall returned nil error for an in-body SOAP fault (HTTP 200)")
+	} else if !strings.Contains(err.Error(), "1000") {
+		t.Errorf("error should include the faultstring; got: %v", err)
 	}
 }
 

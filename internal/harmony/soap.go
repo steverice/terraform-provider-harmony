@@ -35,7 +35,17 @@ func (c *Client) soapCall(endpoint, action, bodyXML string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return body, fmt.Errorf("soap %s: HTTP %d: %s", action, resp.StatusCode, soapFault(body))
 	}
+	// WCF returns some faults with HTTP 200, so status alone isn't enough — detect a Fault
+	// element in the body and surface it, else the typed parsers silently see zero results.
+	if isSOAPFault(body) {
+		return body, fmt.Errorf("soap %s: fault: %s", action, soapFault(body))
+	}
 	return body, nil
+}
+
+// isSOAPFault reports whether the response body carries a SOAP Fault element.
+func isSOAPFault(body []byte) bool {
+	return strings.Contains(string(body), "Fault>")
 }
 
 // soapEnvelope wraps a body fragment in a SOAP 1.1 envelope.
