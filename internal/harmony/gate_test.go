@@ -42,10 +42,10 @@ func TestWritesReportLiveGateFirst(t *testing.T) {
 }
 
 func TestReadsAllowedWithoutAllowWrites(t *testing.T) {
-	resp := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
-		`<GetActivitiesResponse xmlns="http://tempuri.org/"><GetActivitiesResult/></GetActivitiesResponse>` +
-		`</s:Body></s:Envelope>`
-	srv, _, _ := serveSOAP(t, resp)
+	// GetActivities bootstraps via GetMyHousehold; serve a valid household so the bootstrap
+	// succeeds. The same body is returned for the SimpleGetActivities call (it parses to zero
+	// activities, no error) — fine, since this test asserts the gate, not the parse result.
+	srv, _, _ := serveSOAP(t, sampleHouseholdXML)
 
 	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: false})
 	if _, err := c.GetActivities(); err != nil {
