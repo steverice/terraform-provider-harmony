@@ -39,7 +39,8 @@ const (
 	ActionGetActivities         = TempuriNS + "IActivityManager/GetActivities"
 	ActionSaveActivities        = TempuriNS + "IActivityManager/SaveActivities"
 	ActionGetCommands           = TempuriNS + "IDeviceManager/GetCommands"
-	ActionGetDevices            = TempuriNS + "IDeviceManager/GetDevices"
+	ActionGetMyDevices          = TempuriNS + "IDeviceManager/GetMyDevices" // the account's own devices
+	ActionGetDevices            = TempuriNS + "IDeviceManager/GetDevices"   // global catalog; unused
 	ActionUpdateMyData          = TempuriNS + "IDeviceManager/UpdateMyData"
 	ActionStartCompile          = TempuriNS + "ICompileManager/StartCompile"           // takes just RemoteId
 	ActionStartCompileLocale    = TempuriNS + "ICompileManager/StartCompileWithLocale" // extra args unknown; unused
@@ -57,6 +58,7 @@ const (
 	DCButtonMapping     = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.ButtonMapping"
 	DCUserButtonMapping = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.UserButtonMapping"
 	DCAccount           = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Account"
+	DCDevice            = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Device"
 	NSArrays            = "http://schemas.microsoft.com/2003/10/Serialization/Arrays"
 	NSSerialization     = "http://schemas.microsoft.com/2003/10/Serialization/"
 

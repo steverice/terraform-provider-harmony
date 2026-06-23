@@ -113,14 +113,8 @@ type ButtonAction struct {
 // Real SOAP wiring lands with the PoC; until then each refuses unless AllowLive.
 
 // Login (the martiniweb LIP + Security.svc cookie sign-in flow) is implemented in auth.go.
-
-// GetActivities reads activities (ActivityManager.GetActivities).
-func (c *Client) GetActivities() ([]Activity, error) {
-	if !c.cfg.AllowLive {
-		return nil, ErrLiveGated
-	}
-	return nil, errors.New("harmony: GetActivities not yet implemented")
-}
+// The read ops (GetActivities, GetMyDevices, GetButtonMaps) live in read_ops.go; the
+// compile/sync ops in sync_ops.go.
 
 // SaveActivities writes activities (ActivityManager.SaveActivities).
 func (c *Client) SaveActivities(_ []Activity) error {
@@ -128,22 +122,6 @@ func (c *Client) SaveActivities(_ []Activity) error {
 		return ErrLiveGated
 	}
 	return errors.New("harmony: SaveActivities not yet implemented")
-}
-
-// GetMyDevices reads the account's devices (DeviceManager.GetMyDevices).
-func (c *Client) GetMyDevices() ([]Device, error) {
-	if !c.cfg.AllowLive {
-		return nil, ErrLiveGated
-	}
-	return nil, errors.New("harmony: GetMyDevices not yet implemented")
-}
-
-// GetButtonMaps reads button maps for an activity (UserButtonMappingManager.GetButtonMaps).
-func (c *Client) GetButtonMaps(_ string) ([]ButtonMap, error) {
-	if !c.cfg.AllowLive {
-		return nil, ErrLiveGated
-	}
-	return nil, errors.New("harmony: GetButtonMaps not yet implemented")
 }
 
 // SaveButtonMaps writes button maps (UserButtonMappingManager.SaveButtonMaps).

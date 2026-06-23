@@ -16,6 +16,48 @@ type remoteIDValue struct {
 	ID string `xml:"http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Account Id"`
 }
 
+// buildEmptyRequest builds a parameterless operation body (<Op xmlns="tempuri"/>). The
+// session cookie established by Login scopes the read to the owner's account, so the
+// no-arg read ops carry no parameters. Whether a given read in fact needs an account/remote
+// id is flagged for live validation at PoC time (design spec §7).
+func buildEmptyRequest(op string) (string, error) {
+	out, err := xml.Marshal(struct {
+		XMLName xml.Name
+	}{XMLName: xml.Name{Space: TempuriNS, Local: op}})
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// stringList serializes a WCF List<string> parameter: each item is a <string> in the
+// Microsoft serialization Arrays namespace.
+type stringList struct {
+	Items []string `xml:"http://schemas.microsoft.com/2003/10/Serialization/Arrays string"`
+}
+
+// getButtonMapsRequest is the SOAP body for UserButtonMappingManager.GetButtonMaps. The full
+// op takes (deviceIds, activityIds, remoteSkinId, accountId, surfaceId); v1 filters by
+// activity only and lets the session/defaults cover the rest. The omitted parameters and the
+// exact parameter element names are flagged for live validation at PoC time (design spec §7).
+type getButtonMapsRequest struct {
+	XMLName     xml.Name
+	ActivityIDs stringList `xml:"activityIds"`
+}
+
+// buildGetButtonMapsRequest builds the GetButtonMaps body filtered to a single activity.
+func buildGetButtonMapsRequest(activityID string) (string, error) {
+	req := getButtonMapsRequest{
+		XMLName:     xml.Name{Space: TempuriNS, Local: "GetButtonMaps"},
+		ActivityIDs: stringList{Items: []string{activityID}},
+	}
+	out, err := xml.Marshal(req)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
 // setRemoteSyncRequest is the SOAP body for SetRemoteSyncRequired(remoteId, syncRequired).
 // Operation parameters serialize in signature order (not alphabetical), so RemoteID precedes
 // Required. The <syncRequired> parameter element name is best-derived and flagged for live
