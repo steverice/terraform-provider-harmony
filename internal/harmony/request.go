@@ -1,6 +1,10 @@
 package harmony
 
-import "encoding/xml"
+import (
+	"encoding/xml"
+	"fmt"
+	"strings"
+)
 
 // remoteIDRequest is the SOAP body for a RemoteId-wrapped scalar operation. XMLName carries
 // the operation element (set per call, in the tempuri.org namespace); RemoteID is the
@@ -28,6 +32,30 @@ func buildEmptyRequest(op string) (string, error) {
 		return "", err
 	}
 	return string(out), nil
+}
+
+// XML Schema namespaces used to declare polymorphic member types on the wire.
+const (
+	xsiNS = "http://www.w3.org/2001/XMLSchema-instance"
+	xsdNS = "http://www.w3.org/2001/XMLSchema"
+)
+
+// idValueXML renders an Id-wrapper's <Value> the way the service expects it: in the shared
+// Common.Contracts.Data namespace and carrying i:type="long" (Value is a polymorphic member,
+// so the type must be declared — confirmed from the live GetMyHousehold response). id is the
+// numeric entity id.
+func idValueXML(id string) string {
+	var b strings.Builder
+	xml.EscapeText(&b, []byte(id))
+	return fmt.Sprintf(`<Value xmlns="%s" xmlns:i="%s" xmlns:d="%s" i:type="d:long">%s</Value>`,
+		DCCommon, xsiNS, xsdNS, b.String())
+}
+
+// buildSimpleGetActivitiesRequest builds the account-scoped activities read request:
+// UserAccountDirector.SimpleGetActivities(accountId), accountId an Id wrapper (RPC-style).
+func buildSimpleGetActivitiesRequest(accountID string) (string, error) {
+	return fmt.Sprintf(`<SimpleGetActivities xmlns="%s"><accountId>%s</accountId></SimpleGetActivities>`,
+		TempuriNS, idValueXML(accountID)), nil
 }
 
 // stringList serializes a WCF List<string> parameter: each item is a <string> in the

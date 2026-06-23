@@ -64,8 +64,11 @@ const (
 	DCUserButtonMapping = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.UserButtonMapping"
 	DCAccount           = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Account"
 	DCDevice            = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Device"
-	NSArrays            = "http://schemas.microsoft.com/2003/10/Serialization/Arrays"
-	NSSerialization     = "http://schemas.microsoft.com/2003/10/Serialization/"
+	// DCCommon is the namespace of the shared Id wrapper's members (IsPersisted, Value),
+	// confirmed live in the GetMyHousehold response. Every entity id is an Id{Value} here.
+	DCCommon        = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.Common.Contracts.Data"
+	NSArrays        = "http://schemas.microsoft.com/2003/10/Serialization/Arrays"
+	NSSerialization = "http://schemas.microsoft.com/2003/10/Serialization/"
 
 	// DCRemoteID is the DataContract namespace of the RemoteId ID-wrapper type carried by
 	// the CompileManager / RemoteManager operations. Best-derived from the WSDL ns family;

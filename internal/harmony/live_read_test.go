@@ -2,6 +2,7 @@ package harmony
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -43,15 +44,37 @@ func TestLiveReadValidation(t *testing.T) {
 	}
 	t.Log("login OK — session cookies acquired")
 
-	// HARMONY_DUMP_RAW=1 dumps the raw SOAP response bodies (in-package, via soapCall) so the
-	// real element names / namespaces / fault text can be read off ground truth and the flagged
-	// guesses corrected. Off by default — the bodies contain the account's own config.
+	t.Log("== GetHousehold (bootstrap) ==")
+	h, err := c.GetHousehold()
+	if err != nil {
+		t.Fatalf("GetHousehold: %v", err)
+	}
+	t.Logf("account=%s remote=%s skin=%s surface=%s | %d activities, %d devices",
+		h.AccountID, h.RemoteID, h.SkinID, h.SurfaceID, len(h.ActivityIDs), len(h.DeviceIDs))
+
+	t.Log("== GetActivities (typed) ==")
+	acts, err := c.GetActivities()
+	if err != nil {
+		t.Errorf("GetActivities: %v", err)
+	}
+	t.Logf("parsed %d activities", len(acts))
+	for _, a := range acts {
+		t.Logf("  [order %d] %q (id=%s, %d roles)", a.Order, a.Name, a.ID, len(a.Roles))
+	}
+
+	// HARMONY_DUMP_RAW=1 dumps the raw account-scoped response bodies (in-package, via soapCall)
+	// so the real element names / namespaces can be read off ground truth and the parsers built.
+	// Off by default — the bodies contain the account's own config.
 	if os.Getenv("HARMONY_DUMP_RAW") == "1" {
+		rawDir := os.Getenv("HARMONY_RAW_DIR") // if set, full raw bodies are written here (local only)
 		dump := func(label, endpoint, action, body string) {
 			raw, err := c.soapCall(endpoint, action, body)
 			if err != nil {
 				t.Logf("RAW %s: soapCall error: %v", label, err)
 				return
+			}
+			if rawDir != "" {
+				_ = os.WriteFile(filepath.Join(rawDir, label+".xml"), raw, 0o600)
 			}
 			s := string(raw)
 			if len(s) > 6000 {
@@ -59,51 +82,7 @@ func TestLiveReadValidation(t *testing.T) {
 			}
 			t.Logf("RAW %s (%d bytes):\n%s", label, len(raw), s)
 		}
-		gh, _ := buildEmptyRequest("GetMyHousehold")
-		dump("GetMyHousehold", EndpointAccountManager, ActionGetMyHousehold, gh)
-		ga, _ := buildEmptyRequest("GetActivities")
-		dump("GetActivities", EndpointActivityManager, ActionGetActivities, ga)
-		gd, _ := buildEmptyRequest("GetMyDevices")
-		dump("GetMyDevices", EndpointDeviceManager, ActionGetMyDevices, gd)
-		gb, _ := buildGetButtonMapsRequest("50937027") // a known activity id from the local dump
-		dump("GetButtonMaps", EndpointButtonMapping, ActionGetButtonMaps, gb)
-	}
-
-	t.Log("== GetActivities ==")
-	acts, err := c.GetActivities()
-	if err != nil {
-		t.Errorf("GetActivities: %v", err)
-	}
-	t.Logf("parsed %d activities", len(acts))
-	for _, a := range acts {
-		t.Logf("  id=%q name=%q order=%d roles=%d", a.ID, a.Name, a.Order, len(a.Roles))
-	}
-
-	t.Log("== GetMyDevices ==")
-	devs, err := c.GetMyDevices()
-	if err != nil {
-		t.Errorf("GetMyDevices: %v", err)
-	}
-	t.Logf("parsed %d devices", len(devs))
-	for _, d := range devs {
-		t.Logf("  id=%q mfr=%q model=%q", d.ID, d.Manufacturer, d.Model)
-	}
-
-	actID := os.Getenv("HARMONY_ACTIVITY_ID")
-	if actID == "" && len(acts) > 0 {
-		actID = acts[0].ID
-	}
-	if actID == "" {
-		t.Log("no activity id available; skipping GetButtonMaps")
-		return
-	}
-	t.Logf("== GetButtonMaps(%s) ==", actID)
-	maps, err := c.GetButtonMaps(actID)
-	if err != nil {
-		t.Errorf("GetButtonMaps: %v", err)
-	}
-	t.Logf("parsed %d button maps", len(maps))
-	for _, m := range maps {
-		t.Logf("  id=%q activity=%q surface=%q buttons=%d", m.ID, m.ActivityID, m.SurfaceID, len(m.Buttons))
+		sga, _ := buildSimpleGetActivitiesRequest(h.AccountID)
+		dump("SimpleGetActivities", EndpointUserAccountDirector, ActionSimpleGetActivities, sga)
 	}
 }

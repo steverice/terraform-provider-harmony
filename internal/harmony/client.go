@@ -48,6 +48,7 @@ type Config struct {
 type Client struct {
 	cfg  Config
 	http *http.Client
+	hh   *Household // memoized GetMyHousehold bootstrap (accountId/remoteId/skinId/surfaceId)
 }
 
 // NewClient builds a client with a cookie jar for the forms-auth session.

@@ -97,31 +97,49 @@ func TestGetMyDevices(t *testing.T) {
 	}
 }
 
-func TestGetActivities(t *testing.T) {
-	resp := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
-		`<GetActivitiesResponse xmlns="http://tempuri.org/">` +
-		`<GetActivitiesResult xmlns:a="` + DCActivity + `">` +
-		`<a:Activity><a:Id>50937027</a:Id><a:Name>Watch TV/Movies</a:Name><a:ActivityOrder>1</a:ActivityOrder></a:Activity>` +
-		`<a:Activity><a:Id>52628470</a:Id><a:Name>AUX</a:Name><a:ActivityOrder>3</a:ActivityOrder></a:Activity>` +
-		`</GetActivitiesResult></GetActivitiesResponse></s:Body></s:Envelope>`
-
-	srv, gotAction, _ := serveSOAP(t, resp)
-	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, RemoteID: "REMOTE-1"})
-
-	acts, err := c.GetActivities()
-	if err != nil {
-		t.Fatalf("GetActivities: %v", err)
+// TestParseActivities drives the parser off a sanitized SimpleGetActivities response (the real
+// structure validated live, synthetic ids): the Id{Value} wrapper, ActivityOrder, and a
+// polymorphic role with its xsi:type discriminator + SelectedInput.
+func TestParseActivities(t *testing.T) {
+	c := `http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.Common.Contracts.Data`
+	id := func(v string) string {
+		return `<Id xmlns:c="` + c + `"><c:Value>` + v + `</c:Value></Id>`
 	}
-	if *gotAction != ActionGetActivities {
-		t.Errorf("SOAPAction = %q, want %q", *gotAction, ActionGetActivities)
+	resp := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
+		`<SimpleGetActivitiesResponse xmlns="http://tempuri.org/">` +
+		`<SimpleGetActivitiesResult xmlns:a="` + DCActivity + `" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">` +
+		`<a:Activity>` + id("30278677") + `<a:Name>Watch TV</a:Name><a:ActivityOrder>0</a:ActivityOrder>` +
+		`<a:Roles>` +
+		`<a:AbstractActivityRole i:type="a:DisplayActivityRole">` +
+		`<a:DeviceId xmlns:b="` + c + `"><b:Value>46091043</b:Value></a:DeviceId>` +
+		`<a:PowerOnOrder>1</a:PowerOnOrder><a:PowerOffOrder>1</a:PowerOffOrder>` +
+		`<a:SelectedInput><a:Id xmlns:b="` + c + `"><b:Value>117337871</b:Value></a:Id><a:Name>HDMI 4</a:Name></a:SelectedInput>` +
+		`</a:AbstractActivityRole>` +
+		`</a:Roles></a:Activity>` +
+		`<a:Activity>` + id("30279416") + `<a:Name>Watch Blu-Ray</a:Name><a:ActivityOrder>1</a:ActivityOrder><a:Roles/></a:Activity>` +
+		`</SimpleGetActivitiesResult></SimpleGetActivitiesResponse></s:Body></s:Envelope>`
+
+	acts, err := parseActivities([]byte(resp))
+	if err != nil {
+		t.Fatalf("parseActivities: %v", err)
 	}
 	if len(acts) != 2 {
 		t.Fatalf("got %d activities, want 2", len(acts))
 	}
-	if acts[0].ID != "50937027" || acts[0].Name != "Watch TV/Movies" || acts[0].Order != 1 {
-		t.Errorf("activity[0] = %+v, want {50937027 Watch TV/Movies 1}", acts[0])
+	if acts[0].ID != "30278677" || acts[0].Name != "Watch TV" || acts[0].Order != 0 {
+		t.Errorf("activity[0] = {ID:%q Name:%q Order:%d}, want {30278677 Watch TV 0}", acts[0].ID, acts[0].Name, acts[0].Order)
 	}
-	if acts[1].ID != "52628470" || acts[1].Name != "AUX" || acts[1].Order != 3 {
-		t.Errorf("activity[1] = %+v, want {52628470 AUX 3}", acts[1])
+	if len(acts[0].Roles) != 1 {
+		t.Fatalf("activity[0] roles = %d, want 1", len(acts[0].Roles))
+	}
+	r := acts[0].Roles[0]
+	if r.Type != "DisplayActivityRole" || r.DeviceID != "46091043" || r.SelectedInput != "117337871" {
+		t.Errorf("role = {Type:%q DeviceID:%q SelectedInput:%q}, want {DisplayActivityRole 46091043 117337871}", r.Type, r.DeviceID, r.SelectedInput)
+	}
+	if r.PowerOnOrder == nil || *r.PowerOnOrder != 1 {
+		t.Errorf("role PowerOnOrder = %v, want 1", r.PowerOnOrder)
+	}
+	if acts[1].ID != "30279416" || acts[1].Name != "Watch Blu-Ray" || len(acts[1].Roles) != 0 {
+		t.Errorf("activity[1] = %+v, want {30279416 Watch Blu-Ray, 0 roles}", acts[1])
 	}
 }

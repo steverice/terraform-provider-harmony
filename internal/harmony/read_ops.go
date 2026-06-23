@@ -12,22 +12,45 @@ import (
 // DataContract conventions and are flagged for live validation at PoC time (design spec §7);
 // a wrong guess parses as a zero value rather than an error, so confirm against a live read.
 
-// parseActivities extracts the editable activity surface (id, name, order) from a
-// GetActivities response. Roles are parsed by parseActivityRoles in a later pass.
+// parseActivities extracts the editable activity surface from a SimpleGetActivities response
+// (validated live): id, name, order, and the polymorphic roles (the role subtype comes from
+// the xsi:type discriminator; each id is the Id{Value} wrapper). SelectedInput is captured as
+// the input's stable id.
 func parseActivities(body []byte) ([]Activity, error) {
 	var env struct {
 		Activities []struct {
-			ID    string `xml:"Id"`
-			Name  string `xml:"Name"`
-			Order int    `xml:"ActivityOrder"`
-		} `xml:"Body>GetActivitiesResponse>GetActivitiesResult>Activity"`
+			ID    idWrapper `xml:"Id"`
+			Name  string    `xml:"Name"`
+			Order int       `xml:"ActivityOrder"`
+			Roles struct {
+				Role []struct {
+					Type          string    `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
+					DeviceID      idWrapper `xml:"DeviceId"`
+					PowerOnOrder  *int      `xml:"PowerOnOrder"`
+					PowerOffOrder *int      `xml:"PowerOffOrder"`
+					SelectedInput struct {
+						ID idWrapper `xml:"Id"`
+					} `xml:"SelectedInput"`
+				} `xml:"AbstractActivityRole"`
+			} `xml:"Roles"`
+		} `xml:"Body>SimpleGetActivitiesResponse>SimpleGetActivitiesResult>Activity"`
 	}
 	if err := xml.Unmarshal(body, &env); err != nil {
 		return nil, err
 	}
 	out := make([]Activity, len(env.Activities))
 	for i, a := range env.Activities {
-		out[i] = Activity{ID: a.ID, Name: a.Name, Order: a.Order}
+		act := Activity{ID: a.ID.Value, Name: a.Name, Order: a.Order}
+		for _, r := range a.Roles.Role {
+			act.Roles = append(act.Roles, ActivityRole{
+				Type:          stripNSPrefix(r.Type),
+				DeviceID:      r.DeviceID.Value,
+				SelectedInput: r.SelectedInput.ID.Value,
+				PowerOnOrder:  r.PowerOnOrder,
+				PowerOffOrder: r.PowerOffOrder,
+			})
+		}
+		out[i] = act
 	}
 	return out, nil
 }
@@ -135,14 +158,19 @@ func (c *Client) GetButtonMaps(activityID string) ([]ButtonMap, error) {
 	return parseButtonMaps(resp)
 }
 
-// GetActivities reads the account's activities (ActivityManager.GetActivities) for import and
-// drift inspection. The live call is gated inside soapCall (refuses unless AllowLive).
+// GetActivities reads the account's activities (UserAccountDirector.SimpleGetActivities,
+// account-scoped via the memoized GetMyHousehold bootstrap) for import and drift inspection.
+// The live call is gated inside soapCall (refuses unless AllowLive).
 func (c *Client) GetActivities() ([]Activity, error) {
-	body, err := buildEmptyRequest("GetActivities")
+	h, err := c.household()
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.soapCall(EndpointActivityManager, ActionGetActivities, body)
+	body, err := buildSimpleGetActivitiesRequest(h.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.soapCall(EndpointUserAccountDirector, ActionSimpleGetActivities, body)
 	if err != nil {
 		return nil, err
 	}
