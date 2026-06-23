@@ -62,8 +62,9 @@ func (r *buttonMapResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				MarkdownDescription: "Device this map belongs to (DeviceButtonMap). Mutually exclusive with activity_id.",
 			},
 			"surface_id": schema.StringAttribute{
-				Required:            true,
-				MarkdownDescription: "Remote surface id (SurfaceId).",
+				Optional: true,
+				MarkdownDescription: "Remote surface id (SurfaceId) — used by activity button maps; empty for device maps. " +
+					"Typically `data.harmony_config.current.surface_id`.",
 			},
 		},
 		Blocks: map[string]schema.Block{
