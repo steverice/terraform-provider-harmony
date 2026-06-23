@@ -18,6 +18,9 @@ func (c *Client) soapCall(endpoint, action, bodyXML string) ([]byte, error) {
 	if !c.cfg.AllowLive {
 		return nil, ErrLiveGated
 	}
+	if err := c.ensureLogin(); err != nil {
+		return nil, fmt.Errorf("login: %w", err)
+	}
 	env := soapEnvelope(bodyXML)
 	req, err := http.NewRequest(http.MethodPost, c.url(endpoint), strings.NewReader(env))
 	if err != nil {

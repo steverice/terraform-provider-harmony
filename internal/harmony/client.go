@@ -46,9 +46,20 @@ type Config struct {
 
 // Client talks to the MyHarmony authoring services.
 type Client struct {
-	cfg  Config
-	http *http.Client
-	hh   *Household // memoized GetMyHousehold bootstrap (accountId/remoteId/skinId/surfaceId)
+	cfg      Config
+	http     *http.Client
+	hh       *Household // memoized GetMyHousehold bootstrap (accountId/remoteId/skinId/surfaceId)
+	loggedIn bool       // set once Login succeeds; gates the lazy auto-login in soapCall
+}
+
+// ensureLogin logs in once (lazily) before a SOAP call needs an authenticated session. It is a
+// no-op once logged in, or when no credentials are configured (unit tests drive soapCall against
+// an httptest server with no creds and no real session).
+func (c *Client) ensureLogin() error {
+	if c.loggedIn || c.cfg.Email == "" {
+		return nil
+	}
+	return c.Login()
 }
 
 // NewClient builds a client with a cookie jar for the forms-auth session.

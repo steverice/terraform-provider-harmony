@@ -42,6 +42,7 @@ func (c *Client) Login() error {
 	if _, err := c.postJSON(URLSignIn, exchange); err != nil {
 		return fmt.Errorf("signin token exchange: %w", err)
 	}
+	c.loggedIn = true
 	return nil
 }
 
