@@ -41,9 +41,12 @@ func isSyncFailed(status string) bool   { return matchesAny(status, syncFailedMa
 //	IsUserConfigChanged → (StartCompile) → IsRemoteSyncRequired →
 //	  SetRemoteSyncRequired(true) → poll GetSyncStatus → RegisterSuccessfulSync
 //
-// A clean config (nothing changed, no sync required) issues no writes. Every call is gated
-// inside soapCall (refuses unless AllowLive).
+// A clean config (nothing changed, no sync required) issues no writes. It is a write op:
+// requireWrites gates it up front (ErrWritesGated) before any network call.
 func (c *Client) StartCompileAndSync() error {
+	if err := c.requireWrites(); err != nil {
+		return err
+	}
 	changed, err := c.remoteIDBoolOp(EndpointCompileManager, ActionIsUserConfigChanged, "IsUserConfigChanged")
 	if err != nil {
 		return err

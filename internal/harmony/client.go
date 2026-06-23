@@ -1,7 +1,8 @@
 // Package harmony is a minimal client for the MyHarmony cloud authoring services
-// (WCF/SOAP + ASP.NET forms auth), recovered statically from the owner's own
-// MyHarmony client. Every networked method is gated behind Config.AllowLive so the
-// provider cannot touch the hub without explicit opt-in plus a config backup.
+// (WCF/SOAP + martiniweb cookie auth), recovered statically from the owner's own
+// MyHarmony client. The gate is two-level: AllowLive enables the non-destructive read
+// ops (and auth), AllowWrites additionally enables the mutating ops — so the provider
+// cannot touch a precious, un-rebuildable hub without explicit opt-in plus a backup.
 package harmony
 
 import (
@@ -14,19 +15,30 @@ import (
 // DefaultBaseURL is the MyHarmony services host.
 const DefaultBaseURL = "https://svcs.myharmony.com"
 
-// ErrLiveGated is returned by every networked method while live calls are disabled.
+// ErrLiveGated is returned by every networked method while live calls are disabled. The live
+// gate covers reads too; it is the outermost gate, enforced in soapCall.
 var ErrLiveGated = errors.New(
-	"harmony: live MyHarmony calls are disabled — set allow_writes=true (or HARMONY_ALLOW_WRITES=1) and take a config backup (MyHarmony export + Concordance) first",
+	"harmony: live MyHarmony calls are disabled — set allow_live=true (or HARMONY_ALLOW_LIVE=1) to enable the non-destructive read ops",
+)
+
+// ErrWritesGated is returned by the mutating ops when live calls are enabled but writes are
+// not. Reads run with AllowLive alone; a write additionally requires AllowWrites + a backup.
+var ErrWritesGated = errors.New(
+	"harmony: writes are disabled — set allow_writes=true (or HARMONY_ALLOW_WRITES=1) and take a config backup (see runbooks/pre-apply-backup.md) first",
 )
 
 // Config configures the client. Credentials are never logged.
 type Config struct {
-	Email     string
-	Password  string
-	RemoteID  string
-	HubIP     string
-	BaseURL   string
+	Email    string
+	Password string
+	RemoteID string
+	HubIP    string
+	BaseURL  string
+	// AllowLive enables the non-destructive read ops (and auth) — the outer gate (soapCall).
 	AllowLive bool
+	// AllowWrites additionally enables the mutating ops (Save*, compile/sync). Requires
+	// AllowLive too; without it the writes refuse with ErrWritesGated before any network call.
+	AllowWrites bool
 	// SyncPollInterval is the delay between GetSyncStatus polls while waiting for the hub to
 	// pull a compiled config. Defaults to defaultSyncPollInterval if zero.
 	SyncPollInterval time.Duration
@@ -56,6 +68,19 @@ func (c *Client) RemoteID() string { return c.cfg.RemoteID }
 // url joins a service endpoint path to the configured base host. Endpoints are stored as
 // paths (see contract.go) so tests can retarget the whole client via Config.BaseURL.
 func (c *Client) url(path string) string { return c.cfg.BaseURL + path }
+
+// requireWrites is the write gate, checked at the top of every mutating op before any network
+// call. A write needs both gates: ErrLiveGated if not even live, else ErrWritesGated if live
+// but writes are not enabled.
+func (c *Client) requireWrites() error {
+	if !c.cfg.AllowLive {
+		return ErrLiveGated
+	}
+	if !c.cfg.AllowWrites {
+		return ErrWritesGated
+	}
+	return nil
+}
 
 // ---- DTOs (subset; mirror the cloud DataContract authoring shape) ----
 
@@ -109,25 +134,25 @@ type ButtonAction struct {
 	Command  string
 }
 
-// ---- Authoring operations (gated stubs) ----
-// Real SOAP wiring lands with the PoC; until then each refuses unless AllowLive.
+// ---- Authoring operations ----
 
 // Login (the martiniweb LIP + Security.svc cookie sign-in flow) is implemented in auth.go.
 // The read ops (GetActivities, GetMyDevices, GetButtonMaps) live in read_ops.go; the
-// compile/sync ops in sync_ops.go.
+// compile/sync ops in sync_ops.go. The Save* writes below remain stubbed pending the PoC
+// (a live read grounds their exact wire shape) — but their write gate is already wired.
 
 // SaveActivities writes activities (ActivityManager.SaveActivities).
 func (c *Client) SaveActivities(_ []Activity) error {
-	if !c.cfg.AllowLive {
-		return ErrLiveGated
+	if err := c.requireWrites(); err != nil {
+		return err
 	}
 	return errors.New("harmony: SaveActivities not yet implemented")
 }
 
 // SaveButtonMaps writes button maps (UserButtonMappingManager.SaveButtonMaps).
 func (c *Client) SaveButtonMaps(_ []ButtonMap) error {
-	if !c.cfg.AllowLive {
-		return ErrLiveGated
+	if err := c.requireWrites(); err != nil {
+		return err
 	}
 	return errors.New("harmony: SaveButtonMaps not yet implemented")
 }

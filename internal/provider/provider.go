@@ -32,6 +32,7 @@ type providerModel struct {
 	RemoteID    types.String `tfsdk:"remote_id"`
 	HubIP       types.String `tfsdk:"hub_ip"`
 	BaseURL     types.String `tfsdk:"base_url"`
+	AllowLive   types.Bool   `tfsdk:"allow_live"`
 	AllowWrites types.Bool   `tfsdk:"allow_writes"`
 }
 
@@ -65,10 +66,15 @@ func (p *harmonyProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 				Optional:            true,
 				MarkdownDescription: "MyHarmony services base URL. Defaults to `https://svcs.myharmony.com`.",
 			},
+			"allow_live": schema.BoolAttribute{
+				Optional: true,
+				MarkdownDescription: "Read gate. Must be true (or `HARMONY_ALLOW_LIVE=1`) before the provider makes any live cloud call, including the non-destructive read/refresh ops. " +
+					"`allow_writes` implies this. Default false.",
+			},
 			"allow_writes": schema.BoolAttribute{
 				Optional: true,
-				MarkdownDescription: "Safety gate. Must be true (or `HARMONY_ALLOW_WRITES=1`) before the provider will make ANY live cloud call. " +
-					"Default false so a stray `plan`/`apply` cannot touch a precious, un-rebuildable hub. Take a config backup before enabling.",
+				MarkdownDescription: "Write gate. Must be true (or `HARMONY_ALLOW_WRITES=1`) before the provider will make a mutating cloud call (`Save*`, compile/sync). " +
+					"Implies `allow_live`. Default false so a stray `plan`/`apply` cannot touch a precious, un-rebuildable hub. Take a config backup (`runbooks/pre-apply-backup.md`) before enabling.",
 			},
 		},
 	}
@@ -88,15 +94,18 @@ func (p *harmonyProvider) Configure(ctx context.Context, req provider.ConfigureR
 		return os.Getenv(env)
 	}
 
-	allow := (!cfg.AllowWrites.IsNull() && cfg.AllowWrites.ValueBool()) || os.Getenv("HARMONY_ALLOW_WRITES") == "1"
+	allowWrites := (!cfg.AllowWrites.IsNull() && cfg.AllowWrites.ValueBool()) || os.Getenv("HARMONY_ALLOW_WRITES") == "1"
+	// Writes imply live; the read gate can also be set on its own for a read-only validation pass.
+	allowLive := allowWrites || (!cfg.AllowLive.IsNull() && cfg.AllowLive.ValueBool()) || os.Getenv("HARMONY_ALLOW_LIVE") == "1"
 
 	client := harmony.NewClient(harmony.Config{
-		Email:     pick(cfg.Email, "HARMONY_EMAIL"),
-		Password:  pick(cfg.Password, "HARMONY_PASSWORD"),
-		RemoteID:  pick(cfg.RemoteID, "HARMONY_REMOTE_ID"),
-		HubIP:     pick(cfg.HubIP, "HARMONY_HUB_IP"),
-		BaseURL:   pick(cfg.BaseURL, "HARMONY_BASE_URL"),
-		AllowLive: allow,
+		Email:       pick(cfg.Email, "HARMONY_EMAIL"),
+		Password:    pick(cfg.Password, "HARMONY_PASSWORD"),
+		RemoteID:    pick(cfg.RemoteID, "HARMONY_REMOTE_ID"),
+		HubIP:       pick(cfg.HubIP, "HARMONY_HUB_IP"),
+		BaseURL:     pick(cfg.BaseURL, "HARMONY_BASE_URL"),
+		AllowLive:   allowLive,
+		AllowWrites: allowWrites,
 	})
 
 	resp.ResourceData = client

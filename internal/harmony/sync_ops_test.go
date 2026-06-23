@@ -113,7 +113,7 @@ func TestStartCompileAndSync(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, RemoteID: "REMOTE-1", SyncPollInterval: time.Millisecond})
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true, RemoteID: "REMOTE-1", SyncPollInterval: time.Millisecond})
 	if err := c.StartCompileAndSync(); err != nil {
 		t.Fatalf("StartCompileAndSync: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestStartCompileAndSyncCleanNoOps(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, RemoteID: "REMOTE-1", SyncPollInterval: time.Millisecond})
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true, RemoteID: "REMOTE-1", SyncPollInterval: time.Millisecond})
 	if err := c.StartCompileAndSync(); err != nil {
 		t.Fatalf("StartCompileAndSync: %v", err)
 	}
