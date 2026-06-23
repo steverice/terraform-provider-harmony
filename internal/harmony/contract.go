@@ -14,15 +14,17 @@ const (
 	TempuriNS = "http://tempuri.org/"
 )
 
-// Service endpoints (exact platform paths from the WSDL).
+// Service endpoint paths (exact platform paths from the WSDL), relative to the svcs host.
+// They are joined to Config.BaseURL at call time (see Client.url) so a test can point the
+// whole client at an httptest server without touching the live service.
 const (
-	EndpointActivityManager = SvcsHost + "/ActivityPlatform/ActivityManager.svc"
-	EndpointDeviceManager   = SvcsHost + "/HarmonyPlatform/DeviceManager.svc"
-	EndpointButtonMapping   = SvcsHost + "/UserButtonMappingPlatform/UserButtonMappingManager.svc"
-	EndpointCompileManager  = SvcsHost + "/SyncPlatform/CompileManager.svc"
-	EndpointRemoteManager   = SvcsHost + "/RemotePlatform/RemoteManager.svc"
-	EndpointAccountManager  = SvcsHost + "/HarmonyPlatform/AccountManager.svc"
-	EndpointAuthentication  = SvcsHost + "/HarmonyPlatform/AuthenticationService.svc" // legacy SOAP login; unused
+	EndpointActivityManager = "/ActivityPlatform/ActivityManager.svc"
+	EndpointDeviceManager   = "/HarmonyPlatform/DeviceManager.svc"
+	EndpointButtonMapping   = "/UserButtonMappingPlatform/UserButtonMappingManager.svc"
+	EndpointCompileManager  = "/SyncPlatform/CompileManager.svc"
+	EndpointRemoteManager   = "/RemotePlatform/RemoteManager.svc"
+	EndpointAccountManager  = "/HarmonyPlatform/AccountManager.svc"
+	EndpointAuthentication  = "/HarmonyPlatform/AuthenticationService.svc" // legacy SOAP login; unused
 
 	// Auth (cookie sign-in — the current, working flow).
 	URLMartiniLIPLogin  = SetupHost + "/martiniweb/account/ProceedWithLIPLogin?provider=hp&state=&toucheck=True"
@@ -56,4 +58,11 @@ const (
 	DCAccount           = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Account"
 	NSArrays            = "http://schemas.microsoft.com/2003/10/Serialization/Arrays"
 	NSSerialization     = "http://schemas.microsoft.com/2003/10/Serialization/"
+
+	// DCRemoteID is the DataContract namespace of the RemoteId ID-wrapper type carried by
+	// the CompileManager / RemoteManager operations. Best-derived from the WSDL ns family;
+	// the exact suffix is one of the byte-level unknowns flagged in the design spec §7
+	// ("validate against the live service at PoC time"). Only the namespace URI and the
+	// member local-name matter on the wire — the XML prefix WCF assigns is irrelevant.
+	DCRemoteID = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Account"
 )

@@ -19,7 +19,7 @@ func (c *Client) soapCall(endpoint, action, bodyXML string) ([]byte, error) {
 		return nil, ErrLiveGated
 	}
 	env := soapEnvelope(bodyXML)
-	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(env))
+	req, err := http.NewRequest(http.MethodPost, c.url(endpoint), strings.NewReader(env))
 	if err != nil {
 		return nil, err
 	}

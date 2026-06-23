@@ -46,6 +46,10 @@ func NewClient(cfg Config) *Client {
 // RemoteID returns the configured hub remote id.
 func (c *Client) RemoteID() string { return c.cfg.RemoteID }
 
+// url joins a service endpoint path to the configured base host. Endpoints are stored as
+// paths (see contract.go) so tests can retarget the whole client via Config.BaseURL.
+func (c *Client) url(path string) string { return c.cfg.BaseURL + path }
+
 // ---- DTOs (subset; mirror the cloud DataContract authoring shape) ----
 
 // Activity mirrors ActivityManager.Activity (editable subset).
@@ -143,12 +147,28 @@ func (c *Client) SaveButtonMaps(_ []ButtonMap) error {
 	return errors.New("harmony: SaveButtonMaps not yet implemented")
 }
 
-// IsRemoteSyncRequired is the server-side dirty flag that guards compile/push.
+// IsRemoteSyncRequired is the server-side dirty flag that guards compile/push. The live
+// call is gated inside soapCall (refuses unless AllowLive), returning ErrLiveGated.
 func (c *Client) IsRemoteSyncRequired() (bool, error) {
-	if !c.cfg.AllowLive {
-		return false, ErrLiveGated
+	return c.remoteIDBoolOp(EndpointCompileManager, ActionIsRemoteSyncRequired, "IsRemoteSyncRequired")
+}
+
+// remoteIDBoolOp runs a RemoteId-wrapped operation that returns a boolean (the compile/sync
+// dirty-flag guards): build the remoteId request, POST it, and parse the <*Result> as bool.
+func (c *Client) remoteIDBoolOp(endpoint, action, op string) (bool, error) {
+	body, err := buildRemoteIDRequest(op, c.cfg.RemoteID)
+	if err != nil {
+		return false, err
 	}
-	return false, errors.New("harmony: IsRemoteSyncRequired not yet implemented")
+	resp, err := c.soapCall(endpoint, action, body)
+	if err != nil {
+		return false, err
+	}
+	res, err := extractResult(resp)
+	if err != nil {
+		return false, err
+	}
+	return res == "true", nil
 }
 
 // StartCompileAndSync runs StartCompile -> SetRemoteSyncRequired -> poll GetSyncStatus
