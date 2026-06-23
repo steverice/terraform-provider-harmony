@@ -167,7 +167,11 @@ func (c *Client) IsRemoteSyncRequired() (bool, error) {
 // remoteIDBoolOp runs a RemoteId-wrapped operation that returns a boolean (the compile/sync
 // dirty-flag guards): build the remoteId request, POST it, and parse the <*Result> as bool.
 func (c *Client) remoteIDBoolOp(endpoint, action, op string) (bool, error) {
-	body, err := buildRemoteIDRequest(op, c.cfg.RemoteID)
+	rid, err := c.remoteID()
+	if err != nil {
+		return false, err
+	}
+	body, err := buildRemoteIDRequest(op, rid)
 	if err != nil {
 		return false, err
 	}

@@ -80,6 +80,20 @@ func parseHousehold(body []byte) (*Household, error) {
 	return nil, fmt.Errorf("harmony: no account with a remote in GetMyHousehold response")
 }
 
+// remoteID resolves the hub remote id: the explicitly configured Config.RemoteID if set,
+// else the one discovered by the GetMyHousehold bootstrap. So a caller need not hand-set the
+// remote id (the old REPLACE_WITH_REMOTE_ID) — it is discovered from the account.
+func (c *Client) remoteID() (string, error) {
+	if c.cfg.RemoteID != "" {
+		return c.cfg.RemoteID, nil
+	}
+	h, err := c.household()
+	if err != nil {
+		return "", err
+	}
+	return h.RemoteID, nil
+}
+
 // household returns the bootstrap ids, fetching GetMyHousehold once and memoizing the result
 // (it is stable for a session). The account-scoped reads call this to obtain accountId etc.
 func (c *Client) household() (*Household, error) {

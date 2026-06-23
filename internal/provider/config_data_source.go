@@ -24,9 +24,11 @@ type configDataSource struct {
 }
 
 type configModel struct {
-	ID               types.String `tfsdk:"id"`
-	RemoteID         types.String `tfsdk:"remote_id"`
-	DefaultSurfaceID types.String `tfsdk:"default_surface_id"`
+	ID        types.String `tfsdk:"id"`
+	AccountID types.String `tfsdk:"account_id"`
+	RemoteID  types.String `tfsdk:"remote_id"`
+	SkinID    types.String `tfsdk:"skin_id"`
+	SurfaceID types.String `tfsdk:"surface_id"`
 }
 
 func (d *configDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -35,17 +37,26 @@ func (d *configDataSource) Metadata(_ context.Context, req datasource.MetadataRe
 
 func (d *configDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Reads current cloud config (activities, devices, button-map surfaces) for import and drift inspection.",
+		MarkdownDescription: "Reads the account's bootstrap ids (account, remote, skin, surface) from the MyHarmony " +
+			"household. These scope every other resource, so the remote/surface ids no longer need to be hand-set.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Identity for this config read (the hub remote id).",
 			},
+			"account_id": schema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "The MyHarmony account id (scopes activities/devices/button maps).",
+			},
 			"remote_id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "The hub's remote id.",
 			},
-			"default_surface_id": schema.StringAttribute{
+			"skin_id": schema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "The remote's skin id (product type).",
+			},
+			"surface_id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "The remote's default surface id (used to key button maps).",
 			},
@@ -66,14 +77,21 @@ func (d *configDataSource) Configure(_ context.Context, req datasource.Configure
 }
 
 func (d *configDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
-	state := configModel{
-		ID:               types.StringValue(d.client.RemoteID()),
-		RemoteID:         types.StringValue(d.client.RemoteID()),
-		DefaultSurfaceID: types.StringValue(""),
-	}
-	// Live read is gated; warn rather than fail the whole plan so schema work can proceed offline.
-	if _, err := d.client.GetActivities(); err != nil {
+	h, err := d.client.GetHousehold()
+	if err != nil {
+		// Live read is gated/unavailable; warn rather than fail the whole plan so offline work
+		// (formatting, schema validation) can proceed. Computed ids are left unknown/empty.
 		resp.Diagnostics.AddWarning("Live config read unavailable", err.Error())
+		state := configModel{ID: types.StringValue(d.client.RemoteID())}
+		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+		return
+	}
+	state := configModel{
+		ID:        types.StringValue(h.RemoteID),
+		AccountID: types.StringValue(h.AccountID),
+		RemoteID:  types.StringValue(h.RemoteID),
+		SkinID:    types.StringValue(h.SkinID),
+		SurfaceID: types.StringValue(h.SurfaceID),
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }

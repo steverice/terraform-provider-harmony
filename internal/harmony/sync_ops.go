@@ -81,7 +81,11 @@ func (c *Client) StartCompileAndSync() error {
 // op like StartCompile / RegisterSuccessfulSync): build the request, POST it, surface only
 // transport/fault errors.
 func (c *Client) fireRemoteIDOp(endpoint, action, op string) error {
-	body, err := buildRemoteIDRequest(op, c.cfg.RemoteID)
+	rid, err := c.remoteID()
+	if err != nil {
+		return err
+	}
+	body, err := buildRemoteIDRequest(op, rid)
 	if err != nil {
 		return err
 	}
@@ -92,7 +96,11 @@ func (c *Client) fireRemoteIDOp(endpoint, action, op string) error {
 // setRemoteSyncRequired flips the hub's server-side sync-required flag so it pulls the
 // freshly compiled config on its next check-in.
 func (c *Client) setRemoteSyncRequired(required bool) error {
-	body, err := buildSetRemoteSyncRequest(c.cfg.RemoteID, required)
+	rid, err := c.remoteID()
+	if err != nil {
+		return err
+	}
+	body, err := buildSetRemoteSyncRequest(rid, required)
 	if err != nil {
 		return err
 	}
@@ -102,7 +110,11 @@ func (c *Client) setRemoteSyncRequired(required bool) error {
 
 // getSyncStatus reads the hub's current sync status token.
 func (c *Client) getSyncStatus() (string, error) {
-	body, err := buildRemoteIDRequest("GetSyncStatus", c.cfg.RemoteID)
+	rid, err := c.remoteID()
+	if err != nil {
+		return "", err
+	}
+	body, err := buildRemoteIDRequest("GetSyncStatus", rid)
 	if err != nil {
 		return "", err
 	}

@@ -51,7 +51,7 @@ func (r *buttonMapResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
-				MarkdownDescription: "Cloud button-map id (ButtonMapId).",
+				MarkdownDescription: "Cloud button-map identifier (ButtonMapIdentifier, e.g. `device_46091040`).",
 			},
 			"activity_id": schema.StringAttribute{
 				Optional:            true,
@@ -128,9 +128,19 @@ func (r *buttonMapResource) Read(ctx context.Context, req resource.ReadRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if _, err := r.client.GetButtonMaps(); err != nil {
+	maps, err := r.client.GetButtonMaps()
+	if err != nil {
+		// Live read gated/unavailable — keep prior state rather than fail the refresh.
 		resp.Diagnostics.AddWarning("GetButtonMaps unavailable", err.Error())
+		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+		return
 	}
+	bm, ok := findButtonMap(maps, state.ActivityID.ValueString(), state.DeviceID.ValueString())
+	if !ok {
+		resp.State.RemoveResource(ctx) // map gone from the hub
+		return
+	}
+	applyButtonMap(&state, bm)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 

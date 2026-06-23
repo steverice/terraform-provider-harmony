@@ -125,9 +125,19 @@ func (r *activityResource) Read(ctx context.Context, req resource.ReadRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if _, err := r.client.GetActivities(); err != nil {
+	acts, err := r.client.GetActivities()
+	if err != nil {
+		// Live read gated/unavailable — keep prior state rather than fail the refresh.
 		resp.Diagnostics.AddWarning("GetActivities unavailable", err.Error())
+		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+		return
 	}
+	a, ok := findActivity(acts, state.ID.ValueString())
+	if !ok {
+		resp.State.RemoveResource(ctx) // activity gone from the hub
+		return
+	}
+	applyActivity(&state, a)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
