@@ -1,0 +1,80 @@
+package harmony
+
+import (
+	"os"
+	"testing"
+)
+
+// TestLiveReadValidation runs the three NON-DESTRUCTIVE read ops against the real MyHarmony
+// cloud to validate auth + the flagged byte-level guesses (element names, namespaces, param
+// sets) against ground truth. It is the safe first live step (design spec §8 step 3).
+//
+// It is SKIPPED unless HARMONY_ALLOW_LIVE=1, so a normal `go test` (and the pre-commit hook)
+// never contacts the live service. It makes reads only — AllowWrites stays false, so the
+// write gate would refuse any mutating op even if one were reached. Invoke explicitly:
+//
+//	export HARMONY_EMAIL="$(OP_SKIP_SA=1 op read 'op://HA/MyHarmony/username')"
+//	export HARMONY_PASSWORD="$(OP_SKIP_SA=1 op read 'op://HA/MyHarmony/password')"
+//	HARMONY_ALLOW_LIVE=1 go test ./internal/harmony/ -run TestLiveReadValidation -v
+//
+// Optionally set HARMONY_REMOTE_ID and HARMONY_ACTIVITY_ID (else the first activity is used).
+func TestLiveReadValidation(t *testing.T) {
+	if os.Getenv("HARMONY_ALLOW_LIVE") != "1" {
+		t.Skip("set HARMONY_ALLOW_LIVE=1 (+ HARMONY_EMAIL/HARMONY_PASSWORD) to run the live read validation")
+	}
+	email, pw := os.Getenv("HARMONY_EMAIL"), os.Getenv("HARMONY_PASSWORD")
+	if email == "" || pw == "" {
+		t.Fatal("HARMONY_EMAIL and HARMONY_PASSWORD are required for the live read validation")
+	}
+
+	c := NewClient(Config{
+		Email:     email,
+		Password:  pw,
+		RemoteID:  os.Getenv("HARMONY_REMOTE_ID"),
+		AllowLive: true, // reads only — AllowWrites deliberately left false
+	})
+
+	t.Log("== Login (martiniweb LIP -> Security.svc cookie sign-in) ==")
+	if err := c.Login(); err != nil {
+		t.Fatalf("Login failed (auth flow / credentials): %v", err)
+	}
+	t.Log("login OK — session cookies acquired")
+
+	t.Log("== GetActivities ==")
+	acts, err := c.GetActivities()
+	if err != nil {
+		t.Errorf("GetActivities: %v", err)
+	}
+	t.Logf("parsed %d activities", len(acts))
+	for _, a := range acts {
+		t.Logf("  id=%q name=%q order=%d roles=%d", a.ID, a.Name, a.Order, len(a.Roles))
+	}
+
+	t.Log("== GetMyDevices ==")
+	devs, err := c.GetMyDevices()
+	if err != nil {
+		t.Errorf("GetMyDevices: %v", err)
+	}
+	t.Logf("parsed %d devices", len(devs))
+	for _, d := range devs {
+		t.Logf("  id=%q mfr=%q model=%q", d.ID, d.Manufacturer, d.Model)
+	}
+
+	actID := os.Getenv("HARMONY_ACTIVITY_ID")
+	if actID == "" && len(acts) > 0 {
+		actID = acts[0].ID
+	}
+	if actID == "" {
+		t.Log("no activity id available; skipping GetButtonMaps")
+		return
+	}
+	t.Logf("== GetButtonMaps(%s) ==", actID)
+	maps, err := c.GetButtonMaps(actID)
+	if err != nil {
+		t.Errorf("GetButtonMaps: %v", err)
+	}
+	t.Logf("parsed %d button maps", len(maps))
+	for _, m := range maps {
+		t.Logf("  id=%q activity=%q surface=%q buttons=%d", m.ID, m.ActivityID, m.SurfaceID, len(m.Buttons))
+	}
+}
