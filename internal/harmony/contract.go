@@ -41,7 +41,8 @@ const (
 	ActionGetCommands           = TempuriNS + "IDeviceManager/GetCommands"
 	ActionGetDevices            = TempuriNS + "IDeviceManager/GetDevices"
 	ActionUpdateMyData          = TempuriNS + "IDeviceManager/UpdateMyData"
-	ActionStartCompileLocale    = TempuriNS + "ICompileManager/StartCompileWithLocale"
+	ActionStartCompile          = TempuriNS + "ICompileManager/StartCompile"           // takes just RemoteId
+	ActionStartCompileLocale    = TempuriNS + "ICompileManager/StartCompileWithLocale" // extra args unknown; unused
 	ActionIsUserConfigChanged   = TempuriNS + "ICompileManager/IsUserConfigChanged"
 	ActionIsRemoteSyncRequired  = TempuriNS + "ICompileManager/IsRemoteSyncRequired"
 	ActionSetRemoteSyncRequired = TempuriNS + "IRemoteManager/SetRemoteSyncRequired"

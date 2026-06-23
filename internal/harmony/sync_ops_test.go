@@ -1,12 +1,22 @@
 package harmony
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
+
+// soapResultResponse writes a minimal WCF response envelope carrying <opResult>value.
+func soapResultResponse(w io.Writer, op, value string) {
+	io.WriteString(w, fmt.Sprintf(
+		`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>`+
+			`<%sResponse xmlns="http://tempuri.org/"><%sResult>%s</%sResult></%sResponse>`+
+			`</s:Body></s:Envelope>`, op, op, value, op, op))
+}
 
 // These tests drive the full client method against a local httptest server. AllowLive is
 // true, but the client is pointed at 127.0.0.1 via Config.BaseURL — it never contacts the
@@ -66,5 +76,84 @@ func TestIsRemoteSyncRequiredFalse(t *testing.T) {
 	}
 	if got {
 		t.Errorf("IsRemoteSyncRequired = true, want false")
+	}
+}
+
+// TestStartCompileAndSync drives the whole compile+push sequence against a local httptest
+// router (AllowLive but pointed at 127.0.0.1 — no live service contact). It asserts the
+// ordered set of operations and that GetSyncStatus is polled until it reports complete.
+func TestStartCompileAndSync(t *testing.T) {
+	var actions []string
+	syncCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.Trim(r.Header.Get("SOAPAction"), `"`)
+		actions = append(actions, action)
+		w.Header().Set("Content-Type", "text/xml; charset=utf-8")
+		switch action {
+		case ActionIsUserConfigChanged:
+			soapResultResponse(w, "IsUserConfigChanged", "true")
+		case ActionStartCompile:
+			soapResultResponse(w, "StartCompile", "ok")
+		case ActionIsRemoteSyncRequired:
+			soapResultResponse(w, "IsRemoteSyncRequired", "true")
+		case ActionSetRemoteSyncRequired:
+			soapResultResponse(w, "SetRemoteSyncRequired", "true")
+		case ActionGetSyncStatus:
+			syncCalls++
+			if syncCalls < 2 {
+				soapResultResponse(w, "GetSyncStatus", "InProgress")
+			} else {
+				soapResultResponse(w, "GetSyncStatus", SyncStatusComplete)
+			}
+		case ActionRegisterSuccessSync:
+			soapResultResponse(w, "RegisterSuccessfulSync", "true")
+		default:
+			t.Errorf("unexpected SOAPAction %q", action)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, RemoteID: "REMOTE-1", SyncPollInterval: time.Millisecond})
+	if err := c.StartCompileAndSync(); err != nil {
+		t.Fatalf("StartCompileAndSync: %v", err)
+	}
+
+	want := []string{
+		ActionIsUserConfigChanged, ActionStartCompile, ActionIsRemoteSyncRequired,
+		ActionSetRemoteSyncRequired, ActionGetSyncStatus, ActionGetSyncStatus, ActionRegisterSuccessSync,
+	}
+	if strings.Join(actions, "\n") != strings.Join(want, "\n") {
+		t.Errorf("call sequence mismatch:\n got: %v\nwant: %v", actions, want)
+	}
+	if syncCalls != 2 {
+		t.Errorf("GetSyncStatus polled %d times, want 2 (poll until complete)", syncCalls)
+	}
+}
+
+// TestStartCompileAndSyncCleanNoOps verifies the guard: a clean config (nothing changed,
+// no sync required) issues no compile/push writes.
+func TestStartCompileAndSyncCleanNoOps(t *testing.T) {
+	var actions []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.Trim(r.Header.Get("SOAPAction"), `"`)
+		actions = append(actions, action)
+		switch action {
+		case ActionIsUserConfigChanged:
+			soapResultResponse(w, "IsUserConfigChanged", "false")
+		case ActionIsRemoteSyncRequired:
+			soapResultResponse(w, "IsRemoteSyncRequired", "false")
+		default:
+			t.Errorf("clean config should not call %q", action)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, RemoteID: "REMOTE-1", SyncPollInterval: time.Millisecond})
+	if err := c.StartCompileAndSync(); err != nil {
+		t.Fatalf("StartCompileAndSync: %v", err)
+	}
+	want := []string{ActionIsUserConfigChanged, ActionIsRemoteSyncRequired}
+	if strings.Join(actions, "\n") != strings.Join(want, "\n") {
+		t.Errorf("clean-config sequence = %v, want %v", actions, want)
 	}
 }

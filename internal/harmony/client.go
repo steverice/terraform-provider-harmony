@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
+	"time"
 )
 
 // DefaultBaseURL is the MyHarmony services host.
@@ -26,6 +27,9 @@ type Config struct {
 	HubIP     string
 	BaseURL   string
 	AllowLive bool
+	// SyncPollInterval is the delay between GetSyncStatus polls while waiting for the hub to
+	// pull a compiled config. Defaults to defaultSyncPollInterval if zero.
+	SyncPollInterval time.Duration
 }
 
 // Client talks to the MyHarmony authoring services.
@@ -38,6 +42,9 @@ type Client struct {
 func NewClient(cfg Config) *Client {
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = DefaultBaseURL
+	}
+	if cfg.SyncPollInterval == 0 {
+		cfg.SyncPollInterval = defaultSyncPollInterval
 	}
 	jar, _ := cookiejar.New(nil)
 	return &Client{cfg: cfg, http: &http.Client{Jar: jar}}
@@ -169,13 +176,4 @@ func (c *Client) remoteIDBoolOp(endpoint, action, op string) (bool, error) {
 		return false, err
 	}
 	return res == "true", nil
-}
-
-// StartCompileAndSync runs StartCompile -> SetRemoteSyncRequired -> poll GetSyncStatus
-// -> RegisterSuccessfulSync. Callers should guard on IsRemoteSyncRequired first.
-func (c *Client) StartCompileAndSync() error {
-	if !c.cfg.AllowLive {
-		return ErrLiveGated
-	}
-	return errors.New("harmony: compile/sync not yet implemented")
 }

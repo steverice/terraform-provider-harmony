@@ -37,6 +37,31 @@ func TestBuildRemoteIDRequest(t *testing.T) {
 	}
 }
 
+func TestBuildSetRemoteSyncRequest(t *testing.T) {
+	out, err := buildSetRemoteSyncRequest("REMOTE-9", true)
+	if err != nil {
+		t.Fatalf("buildSetRemoteSyncRequest: %v", err)
+	}
+
+	var parsed struct {
+		XMLName  xml.Name
+		ID       string `xml:"remoteId>Id"`
+		Required bool   `xml:"syncRequired"`
+	}
+	if err := xml.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("output is not well-formed XML: %v\n%s", err, out)
+	}
+	if parsed.XMLName.Local != "SetRemoteSyncRequired" || parsed.XMLName.Space != TempuriNS {
+		t.Errorf("operation element = {%s}%s, want {%s}SetRemoteSyncRequired", parsed.XMLName.Space, parsed.XMLName.Local, TempuriNS)
+	}
+	if parsed.ID != "REMOTE-9" {
+		t.Errorf("remoteId>Id = %q, want REMOTE-9", parsed.ID)
+	}
+	if !parsed.Required {
+		t.Errorf("syncRequired = false, want true")
+	}
+}
+
 func TestBuildRemoteIDRequestEscapes(t *testing.T) {
 	out, err := buildRemoteIDRequest("StartCompile", "a&b<c")
 	if err != nil {
