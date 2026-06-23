@@ -55,34 +55,40 @@ func parseActivities(body []byte) ([]Activity, error) {
 	return out, nil
 }
 
-// parseDevices extracts the account's devices (id, manufacturer, model) from a GetMyDevices
-// response. Per-device command sets are fetched separately via GetCommands (not in v1 read).
+// parseDevices extracts the account's devices (id, manufacturer, model) from a GetDevices
+// response (validated live): each id is the Id{Value} wrapper. Per-device command sets are
+// fetched separately via GetCommands (not in v1 read).
 func parseDevices(body []byte) ([]Device, error) {
 	var env struct {
 		Devices []struct {
-			ID           string `xml:"Id"`
-			Manufacturer string `xml:"Manufacturer"`
-			Model        string `xml:"Model"`
-		} `xml:"Body>GetMyDevicesResponse>GetMyDevicesResult>Device"`
+			ID           idWrapper `xml:"Id"`
+			Manufacturer string    `xml:"Manufacturer"`
+			Model        string    `xml:"Model"`
+		} `xml:"Body>GetDevicesResponse>GetDevicesResult>Device"`
 	}
 	if err := xml.Unmarshal(body, &env); err != nil {
 		return nil, err
 	}
 	out := make([]Device, len(env.Devices))
 	for i, d := range env.Devices {
-		out[i] = Device{ID: d.ID, Manufacturer: d.Manufacturer, Model: d.Model}
+		out[i] = Device{ID: d.ID.Value, Manufacturer: d.Manufacturer, Model: d.Model}
 	}
 	return out, nil
 }
 
-// GetMyDevices reads the account's devices (DeviceManager.GetMyDevices) for import and drift
-// inspection. The live call is gated inside soapCall (refuses unless AllowLive).
+// GetMyDevices reads the account's devices (DeviceManager.GetDevices, keyed by the device ids
+// from the GetMyHousehold bootstrap) for import and drift inspection. The live call is gated
+// inside soapCall (refuses unless AllowLive).
 func (c *Client) GetMyDevices() ([]Device, error) {
-	body, err := buildEmptyRequest("GetMyDevices")
+	h, err := c.household()
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.soapCall(EndpointDeviceManager, ActionGetMyDevices, body)
+	body, err := buildGetDevicesRequest(h.DeviceIDs)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.soapCall(EndpointDeviceManager, ActionGetDevices, body)
 	if err != nil {
 		return nil, err
 	}

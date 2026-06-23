@@ -71,29 +71,29 @@ func TestGetButtonMaps(t *testing.T) {
 	}
 }
 
-func TestGetMyDevices(t *testing.T) {
-	resp := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
-		`<GetMyDevicesResponse xmlns="http://tempuri.org/">` +
-		`<GetMyDevicesResult xmlns:a="` + DCDevice + `">` +
-		`<a:Device><a:Id>81085017</a:Id><a:Manufacturer>Denon</a:Manufacturer><a:Model>AVR-X2800H</a:Model></a:Device>` +
-		`<a:Device><a:Id>66589656</a:Id><a:Manufacturer>LG</a:Manufacturer><a:Model>OLED</a:Model></a:Device>` +
-		`</GetMyDevicesResult></GetMyDevicesResponse></s:Body></s:Envelope>`
-
-	srv, gotAction, _ := serveSOAP(t, resp)
-	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, RemoteID: "REMOTE-1"})
-
-	devs, err := c.GetMyDevices()
-	if err != nil {
-		t.Fatalf("GetMyDevices: %v", err)
+// TestParseDevices drives the parser off a sanitized GetDevices response (real structure
+// validated live, synthetic ids): the Id{Value} wrapper + Manufacturer/Model.
+func TestParseDevices(t *testing.T) {
+	c := `http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.Common.Contracts.Data`
+	dev := func(id, mfr, model string) string {
+		return `<a:Device><a:Id xmlns:b="` + c + `"><b:Value>` + id + `</b:Value></a:Id>` +
+			`<a:Manufacturer>` + mfr + `</a:Manufacturer><a:Model>` + model + `</a:Model></a:Device>`
 	}
-	if *gotAction != ActionGetMyDevices {
-		t.Errorf("SOAPAction = %q, want %q", *gotAction, ActionGetMyDevices)
+	resp := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
+		`<GetDevicesResponse xmlns="http://tempuri.org/">` +
+		`<GetDevicesResult xmlns:a="` + DCDevice + `">` +
+		dev("46091043", "Denon", "AVR-X2800H") + dev("46091044", "LG", "OLED") +
+		`</GetDevicesResult></GetDevicesResponse></s:Body></s:Envelope>`
+
+	devs, err := parseDevices([]byte(resp))
+	if err != nil {
+		t.Fatalf("parseDevices: %v", err)
 	}
 	if len(devs) != 2 {
 		t.Fatalf("got %d devices, want 2", len(devs))
 	}
-	if devs[0].ID != "81085017" || devs[0].Manufacturer != "Denon" || devs[0].Model != "AVR-X2800H" {
-		t.Errorf("device[0] = %+v, want {81085017 Denon AVR-X2800H}", devs[0])
+	if devs[0].ID != "46091043" || devs[0].Manufacturer != "Denon" || devs[0].Model != "AVR-X2800H" {
+		t.Errorf("device[0] = %+v, want {46091043 Denon AVR-X2800H}", devs[0])
 	}
 }
 

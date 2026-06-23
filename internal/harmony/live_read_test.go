@@ -62,6 +62,16 @@ func TestLiveReadValidation(t *testing.T) {
 		t.Logf("  [order %d] %q (id=%s, %d roles)", a.Order, a.Name, a.ID, len(a.Roles))
 	}
 
+	t.Log("== GetMyDevices (typed) ==")
+	devs, err := c.GetMyDevices()
+	if err != nil {
+		t.Errorf("GetMyDevices: %v", err)
+	}
+	t.Logf("parsed %d devices", len(devs))
+	for _, d := range devs {
+		t.Logf("  %q %q (id=%s)", d.Manufacturer, d.Model, d.ID)
+	}
+
 	// HARMONY_DUMP_RAW=1 dumps the raw account-scoped response bodies (in-package, via soapCall)
 	// so the real element names / namespaces can be read off ground truth and the parsers built.
 	// Off by default — the bodies contain the account's own config.
@@ -84,5 +94,7 @@ func TestLiveReadValidation(t *testing.T) {
 		}
 		sga, _ := buildSimpleGetActivitiesRequest(h.AccountID)
 		dump("SimpleGetActivities", EndpointUserAccountDirector, ActionSimpleGetActivities, sga)
+		gd, _ := buildGetDevicesRequest(h.DeviceIDs)
+		dump("GetDevices", EndpointDeviceManager, ActionGetDevices, gd)
 	}
 }

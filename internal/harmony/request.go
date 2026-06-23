@@ -51,6 +51,25 @@ func idValueXML(id string) string {
 		DCCommon, xsiNS, xsdNS, b.String())
 }
 
+// buildGetDevicesRequest builds DeviceManager.GetDevices(deviceIds): the deviceIds parameter
+// is a list of Id wrappers (one per device, from the household). The deviceIds collection and
+// its DeviceId items sit in the Common.Contracts.Data namespace; each Value carries i:type.
+func buildGetDevicesRequest(deviceIDs []string) (string, error) {
+	var items strings.Builder
+	for _, id := range deviceIDs {
+		var v strings.Builder
+		xml.EscapeText(&v, []byte(id))
+		// Each DeviceId (an Id wrapper) sits in the Common.Contracts.Data namespace; the
+		// deviceIds part accessor itself inherits tempuri (matching the working accountId call).
+		// Member order is alphabetical (DataContract): IsPersisted before Value.
+		items.WriteString(fmt.Sprintf(
+			`<DeviceId xmlns="%s"><IsPersisted>true</IsPersisted><Value i:type="d:long">%s</Value></DeviceId>`,
+			DCCommon, v.String()))
+	}
+	return fmt.Sprintf(`<GetDevices xmlns="%s"><deviceIds xmlns:i="%s" xmlns:d="%s">%s</deviceIds></GetDevices>`,
+		TempuriNS, xsiNS, xsdNS, items.String()), nil
+}
+
 // buildSimpleGetActivitiesRequest builds the account-scoped activities read request:
 // UserAccountDirector.SimpleGetActivities(accountId), accountId an Id wrapper (RPC-style).
 func buildSimpleGetActivitiesRequest(accountID string) (string, error) {
