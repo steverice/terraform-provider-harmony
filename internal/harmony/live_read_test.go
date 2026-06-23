@@ -59,6 +59,8 @@ func TestLiveReadValidation(t *testing.T) {
 			}
 			t.Logf("RAW %s (%d bytes):\n%s", label, len(raw), s)
 		}
+		gh, _ := buildEmptyRequest("GetMyHousehold")
+		dump("GetMyHousehold", EndpointAccountManager, ActionGetMyHousehold, gh)
 		ga, _ := buildEmptyRequest("GetActivities")
 		dump("GetActivities", EndpointActivityManager, ActionGetActivities, ga)
 		gd, _ := buildEmptyRequest("GetMyDevices")

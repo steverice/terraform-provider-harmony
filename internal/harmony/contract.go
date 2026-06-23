@@ -24,7 +24,10 @@ const (
 	EndpointCompileManager  = "/SyncPlatform/CompileManager.svc"
 	EndpointRemoteManager   = "/RemotePlatform/RemoteManager.svc"
 	EndpointAccountManager  = "/HarmonyPlatform/AccountManager.svc"
-	EndpointAuthentication  = "/HarmonyPlatform/AuthenticationService.svc" // legacy SOAP login; unused
+	// UserAccountDirector hosts SimpleGetActivities (account-scoped). Confirmed from the
+	// congruity harmony.wsdl; the read flow is account-scoped, bootstrapped via GetMyHousehold.
+	EndpointUserAccountDirector = "/UserAccountDirectorPlatform/UserAccountDirector.svc"
+	EndpointAuthentication      = "/HarmonyPlatform/AuthenticationService.svc" // legacy SOAP login; unused
 
 	// Auth (cookie sign-in — the current, working flow).
 	URLMartiniLIPLogin  = SetupHost + "/martiniweb/account/ProceedWithLIPLogin?provider=hp&state=&toucheck=True"
@@ -36,6 +39,8 @@ const (
 const (
 	ActionGetButtonMaps         = TempuriNS + "IUserButtonMappingManager/GetButtonMaps"
 	ActionSaveButtonMaps        = TempuriNS + "IUserButtonMappingManager/SaveButtonMaps"
+	ActionGetMyHousehold        = TempuriNS + "IAccountManager/GetMyHousehold"           // bootstrap: accountId/remoteId/skinId
+	ActionSimpleGetActivities   = TempuriNS + "IUserAccountDirector/SimpleGetActivities" // account-scoped activities read
 	ActionGetActivities         = TempuriNS + "IActivityManager/GetActivities"
 	ActionSaveActivities        = TempuriNS + "IActivityManager/SaveActivities"
 	ActionGetCommands           = TempuriNS + "IDeviceManager/GetCommands"
