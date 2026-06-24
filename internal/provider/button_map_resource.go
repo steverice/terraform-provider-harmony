@@ -154,6 +154,9 @@ func (r *buttonMapResource) Update(ctx context.Context, req resource.UpdateReque
 		resp.Diagnostics.AddError("button map write failed", err.Error())
 		return
 	}
+	// id is Computed, so it is unknown in the update plan — set it (as Create does) before saving,
+	// else Terraform errors that a computed value is still unknown after apply.
+	plan.ID = types.StringValue("device_" + plan.DeviceID.ValueString())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 

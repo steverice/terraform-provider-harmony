@@ -29,6 +29,8 @@ func TestAccButtonMapResource(t *testing.T) {
 		CheckDestroy:             testAccCheckButtonMapRestored(t, device),
 		Steps: []resource.TestStep{
 			{
+				// Create: bind Menu -> Clear. The framework re-plans after apply and fails on a
+				// non-empty plan, so this step also proves idempotency (the write persisted exactly).
 				Config: testAccButtonMapConfig(device, "Clear"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("harmony_button_map.test", "device_id", device),
@@ -36,6 +38,11 @@ func TestAccButtonMapResource(t *testing.T) {
 					resource.TestCheckResourceAttr("harmony_button_map.test", "button.0.name", "Menu"),
 					resource.TestCheckResourceAttr("harmony_button_map.test", "button.0.command", "Clear"),
 				),
+			},
+			{
+				// Update in place: re-bind Menu -> Display (another real command on this device).
+				Config: testAccButtonMapConfig(device, "Display"),
+				Check:  resource.TestCheckResourceAttr("harmony_button_map.test", "button.0.command", "Display"),
 			},
 		},
 	})
