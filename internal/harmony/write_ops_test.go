@@ -242,6 +242,40 @@ func TestEditActivityRole(t *testing.T) {
 	if !strings.Contains(s, role("VolumeActivityRole", "50153037", "166766541", "2", "2", "117337872", "HDMI ARC")) {
 		t.Errorf("Volume role was modified:\n%s", s)
 	}
+	// Byte-fidelity: reversing exactly the four edits reproduces the input — nothing else moved.
+	rev := []byte(s)
+	rev = bytesReplaceOnce(rev, []byte(`>60000000</b:Value>`), []byte(`>46091043</b:Value>`))
+	rev = bytesReplaceOnce(rev, []byte(`>99999999</Value>`), []byte(`>117337871</Value>`))
+	rev = bytesReplaceOnce(rev, []byte(`<a:PowerOnOrder>3</a:PowerOnOrder>`), []byte(`<a:PowerOnOrder>1</a:PowerOnOrder>`))
+	rev = bytesReplaceOnce(rev, []byte(`<a:PowerOffOrder>4</a:PowerOffOrder>`), []byte(`<a:PowerOffOrder>1</a:PowerOffOrder>`))
+	if !bytes.Equal(rev, inner) {
+		t.Errorf("role edit changed more than the four target fields\n got: %s\nwant: %s", s, inner)
+	}
+}
+
+// TestEditTopLevelFieldFidelity: editing one top-level activity field (Name) changes only that
+// field's text — the account id, icon, dates, and the whole Roles subtree are byte-preserved.
+func TestEditTopLevelFieldFidelity(t *testing.T) {
+	c := dcCommonNS
+	inner := []byte(`<a:AccountId xmlns:b="` + c + `"><b:Value i:type="e:long">9850325</b:Value></a:AccountId>` +
+		`<a:ActivityOrder>1</a:ActivityOrder><a:DateCreated>2017-12-16T20:15:35.717</a:DateCreated>` +
+		`<a:Icon>Default</a:Icon><a:Id xmlns:b="` + c + `"><b:Value i:type="e:long">30279416</b:Value></a:Id>` +
+		`<a:Name>Watch Blu-Ray</a:Name>` +
+		`<a:Roles><a:AbstractActivityRole i:type="a:DisplayActivityRole"><a:Name>HDMI 4</a:Name></a:AbstractActivityRole></a:Roles>` +
+		`<a:Type>WatchTV</a:Type>`)
+
+	out, err := editTopLevelField(inner, "Name", "Movies")
+	if err != nil {
+		t.Fatalf("editTopLevelField: %v", err)
+	}
+	// Only the top-level <Name> changed: the nested SelectedInput-style <Name>HDMI 4</a:Name> in the
+	// Roles subtree is untouched, and reversing the one edit reproduces the input byte-for-byte.
+	if !bytes.Contains(out, []byte(`<a:Name>HDMI 4</a:Name>`)) {
+		t.Errorf("a nested <Name> was wrongly edited:\n%s", out)
+	}
+	if rev := bytesReplaceOnce(out, []byte(`<a:Name>Movies</a:Name>`), []byte(`<a:Name>Watch Blu-Ray</a:Name>`)); !bytes.Equal(rev, inner) {
+		t.Errorf("top-level field edit changed more than <Name>\n got: %s\nwant: %s", out, inner)
+	}
 }
 
 func TestEditActivityRoleNotFound(t *testing.T) {
