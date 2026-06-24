@@ -6,6 +6,86 @@ import (
 	"time"
 )
 
+// TestLiveDefaultVsExplicit validates the distinction between a button at its factory DEFAULT and
+// one EXPLICITLY set to that same value: the binding is identical, but an explicit set converts the
+// default device map into a persisted USER OVERRIDE (ButtonMapIdentifier -> nil, ButtonMapId set).
+// Purely cloud-side (no hub push). Self-restoring. Skipped unless HARMONY_DEFAULTVSEXPLICIT=1.
+func TestLiveDefaultVsExplicit(t *testing.T) {
+	if os.Getenv("HARMONY_DEFAULTVSEXPLICIT") != "1" {
+		t.Skip("set HARMONY_DEFAULTVSEXPLICIT=1 (+ creds, HARMONY_REMOTE_ID) to run the default-vs-explicit check")
+	}
+	email, pw := os.Getenv("HARMONY_EMAIL"), os.Getenv("HARMONY_PASSWORD")
+	if email == "" || pw == "" {
+		t.Fatal("creds required")
+	}
+	dev := os.Getenv("HARMONY_POC_DEVICE")
+	if dev == "" {
+		dev = "66589656" // LG TV on Dover
+	}
+	const btn = "Blue"
+
+	c := NewClient(Config{Email: email, Password: pw, RemoteID: os.Getenv("HARMONY_REMOTE_ID"), AllowLive: true, AllowWrites: true})
+	if err := c.Login(); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	mapOf := func() ButtonMap {
+		maps, err := c.GetButtonMaps()
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		for _, m := range maps {
+			if m.DeviceID == dev {
+				return m
+			}
+		}
+		t.Fatalf("device %s map not found", dev)
+		return ButtonMap{}
+	}
+
+	// 1. Factory DEFAULT: ButtonMapIdentifier set, ButtonMapId empty.
+	d := mapOf()
+	blue := ""
+	for _, b := range d.Buttons {
+		if b.Name == btn {
+			blue = b.Action.Command
+		}
+	}
+	if d.ID == "" || d.ButtonMapID != "" {
+		t.Fatalf("expected device %s to START as a default map; got identifier=%q ButtonMapId=%q", dev, d.ID, d.ButtonMapID)
+	}
+	t.Logf("DEFAULT:       identifier=%q ButtonMapId=%q  %s=%q", d.ID, d.ButtonMapID, btn, blue)
+
+	// 2. EXPLICITLY set the button to the SAME value.
+	if err := c.UpdateButtonCommands(dev, []ButtonEdit{{ButtonKey: btn, Command: blue}}); err != nil {
+		t.Fatalf("explicit set: %v", err)
+	}
+	o := mapOf()
+	oblue := ""
+	for _, b := range o.Buttons {
+		if b.Name == btn {
+			oblue = b.Action.Command
+		}
+	}
+	if o.ID != "" || o.ButtonMapID == "" {
+		t.Fatalf("expected a USER OVERRIDE after explicit set; got identifier=%q ButtonMapId=%q", o.ID, o.ButtonMapID)
+	}
+	if oblue != blue {
+		t.Fatalf("binding changed (%q -> %q); it should be identical", blue, oblue)
+	}
+	t.Logf("EXPLICIT-SAME: identifier=%q(nil) ButtonMapId=%q(set)  %s=%q  <-- SAME binding, now a user override", o.ID, o.ButtonMapID, btn, oblue)
+
+	// 3. Restore to default — proves the override is removable back to the factory default.
+	if err := c.RestoreButtonMapsToDefault([]string{o.ButtonMapID}); err != nil {
+		t.Fatalf("restore: %v (device %s left as override — restore from backup!)", err, dev)
+	}
+	r := mapOf()
+	if r.ID == "" || r.ButtonMapID != "" {
+		t.Fatalf("expected DEFAULT after restore; got identifier=%q ButtonMapId=%q", r.ID, r.ButtonMapID)
+	}
+	t.Logf("RESTORED:      identifier=%q ButtonMapId=%q  <-- back to factory default", r.ID, r.ButtonMapID)
+	t.Log("✅ validated: explicit-same-value yields an identical binding but a DISTINCT config record (user override vs default), and restores cleanly")
+}
+
 // TestLiveDoverCompileNewConfig fully verifies the edit → compile-NEW-config → push → revert loop
 // against the live hub: it remaps an innocuous button (LG TV "Blue" colored button -> Yellow),
 // confirms the config genuinely changed, compiles + pushes the NEW config, then restores the button
