@@ -105,6 +105,8 @@ func TestStartCompileAndSync(t *testing.T) {
 			} else {
 				soapResultResponse(w, "GetSyncStatus", SyncStatusComplete)
 			}
+		case ActionGetMyHousehold:
+			io.WriteString(w, sampleHouseholdXML) // registerSuccessfulSync needs the accountId
 		case ActionRegisterSuccessSync:
 			soapResultResponse(w, "RegisterSuccessfulSync", "true")
 		default:
@@ -113,14 +115,15 @@ func TestStartCompileAndSync(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true, RemoteID: "REMOTE-1", SyncPollInterval: time.Millisecond})
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true, RemoteID: "222", SyncPollInterval: time.Millisecond})
 	if err := c.StartCompileAndSync(); err != nil {
 		t.Fatalf("StartCompileAndSync: %v", err)
 	}
 
 	want := []string{
 		ActionIsUserConfigChanged, ActionStartCompile, ActionIsRemoteSyncRequired,
-		ActionSetRemoteSyncRequired, ActionGetSyncStatus, ActionGetSyncStatus, ActionRegisterSuccessSync,
+		ActionSetRemoteSyncRequired, ActionGetSyncStatus, ActionGetSyncStatus,
+		ActionGetMyHousehold, ActionRegisterSuccessSync,
 	}
 	if strings.Join(actions, "\n") != strings.Join(want, "\n") {
 		t.Errorf("call sequence mismatch:\n got: %v\nwant: %v", actions, want)
@@ -148,7 +151,7 @@ func TestStartCompileAndSyncCleanNoOps(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true, RemoteID: "REMOTE-1", SyncPollInterval: time.Millisecond})
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true, RemoteID: "222", SyncPollInterval: time.Millisecond})
 	if err := c.StartCompileAndSync(); err != nil {
 		t.Fatalf("StartCompileAndSync: %v", err)
 	}

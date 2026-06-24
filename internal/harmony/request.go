@@ -6,20 +6,6 @@ import (
 	"strings"
 )
 
-// remoteIDRequest is the SOAP body for a RemoteId-wrapped scalar operation. XMLName carries
-// the operation element (set per call, in the tempuri.org namespace); RemoteID is the
-// <remoteId> parameter wrapping the hub's <Id>.
-type remoteIDRequest struct {
-	XMLName  xml.Name
-	RemoteID remoteIDValue `xml:"remoteId"`
-}
-
-// remoteIDValue is the RemoteId ID-wrapper DataContract. Its <Id> member sits in the
-// DCRemoteID namespace (byte-level value flagged for PoC validation; see contract.go).
-type remoteIDValue struct {
-	ID string `xml:"http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Account Id"`
-}
-
 // buildEmptyRequest builds a parameterless operation body (<Op xmlns="tempuri"/>). The
 // session cookie established by Login scopes the read to the owner's account, so the
 // no-arg read ops carry no parameters. Whether a given read in fact needs an account/remote
@@ -110,42 +96,27 @@ func buildGetButtonMapsRequest(deviceIDs []string, skinID, accountID, surfaceID 
 		escapeXML(skinID), idValueXML(accountID), escapeXML(surfaceID)), nil
 }
 
-// setRemoteSyncRequest is the SOAP body for SetRemoteSyncRequired(remoteId, syncRequired).
-// Operation parameters serialize in signature order (not alphabetical), so RemoteID precedes
-// Required. The <syncRequired> parameter element name is best-derived and flagged for live
-// validation at PoC time (design spec §7).
-type setRemoteSyncRequest struct {
-	XMLName  xml.Name
-	RemoteID remoteIDValue `xml:"remoteId"`
-	Required bool          `xml:"syncRequired"`
-}
-
-// buildSetRemoteSyncRequest builds the body for RemoteManager.SetRemoteSyncRequired: flip
-// the hub's server-side sync-required flag so the hub pulls the freshly compiled config.
-func buildSetRemoteSyncRequest(remoteID string, required bool) (string, error) {
-	req := setRemoteSyncRequest{
-		XMLName:  xml.Name{Space: TempuriNS, Local: "SetRemoteSyncRequired"},
-		RemoteID: remoteIDValue{ID: remoteID},
-		Required: required,
-	}
-	out, err := xml.Marshal(req)
-	if err != nil {
-		return "", err
-	}
-	return string(out), nil
-}
-
-// buildRemoteIDRequest builds the body fragment for the RemoteId-wrapped scalar ops
-// (IsRemoteSyncRequired, IsUserConfigChanged, GetSyncStatus, StartCompile, ...). The op
-// argument is the WCF operation name; remoteID is the hub's remote id.
+// buildRemoteIDRequest builds the body for a RemoteId-wrapped scalar op (IsRemoteSyncRequired,
+// IsUserConfigChanged, GetSyncStatus, StartCompile, ...). remoteId is a RemoteId — an AbstractId
+// in the Common.Contracts.Data namespace — so it is wired exactly like the (proven) accountId
+// param: <Op xmlns="tempuri"><remoteId>{Id-wrapper Value}</remoteId></Op>. The earlier <Id>-in-
+// Account-namespace shape faulted 1000; the signature + namespace were recovered from the
+// decompiled client (RemoteId : AbstractId, ns Common.Contracts.Data).
 func buildRemoteIDRequest(op, remoteID string) (string, error) {
-	req := remoteIDRequest{
-		XMLName:  xml.Name{Space: TempuriNS, Local: op},
-		RemoteID: remoteIDValue{ID: remoteID},
-	}
-	out, err := xml.Marshal(req)
-	if err != nil {
-		return "", err
-	}
-	return string(out), nil
+	return fmt.Sprintf(`<%s xmlns="%s"><remoteId>%s</remoteId></%s>`, op, TempuriNS, idValueXML(remoteID), op), nil
+}
+
+// buildSetRemoteSyncRequest builds RemoteManager.SetRemoteSyncRequired(remoteId, isRemoteSyncRequired)
+// — flip the hub's server-side sync-required flag so it pulls the freshly compiled config. The bool
+// parameter is named isRemoteSyncRequired (recovered from the decompiled client), in signature order.
+func buildSetRemoteSyncRequest(remoteID string, required bool) (string, error) {
+	return fmt.Sprintf(`<SetRemoteSyncRequired xmlns="%s"><remoteId>%s</remoteId><isRemoteSyncRequired>%t</isRemoteSyncRequired></SetRemoteSyncRequired>`,
+		TempuriNS, idValueXML(remoteID), required), nil
+}
+
+// buildRegisterSuccessfulSyncRequest builds RemoteManager.RegisterSuccessfulSync(accountId, remoteId)
+// — both plain string parameters (recovered from the decompiled client), NOT Id wrappers.
+func buildRegisterSuccessfulSyncRequest(accountID, remoteID string) string {
+	return fmt.Sprintf(`<RegisterSuccessfulSync xmlns="%s"><accountId>%s</accountId><remoteId>%s</remoteId></RegisterSuccessfulSync>`,
+		TempuriNS, escapeXML(accountID), escapeXML(remoteID))
 }

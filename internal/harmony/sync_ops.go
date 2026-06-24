@@ -71,10 +71,21 @@ func (c *Client) StartCompileAndSync() error {
 	if err := c.pollSyncStatus(); err != nil {
 		return err
 	}
-	if err := c.fireRemoteIDOp(EndpointRemoteManager, ActionRegisterSuccessSync, "RegisterSuccessfulSync"); err != nil {
+	if err := c.registerSuccessfulSync(); err != nil {
 		return fmt.Errorf("register successful sync: %w", err)
 	}
 	return nil
+}
+
+// registerSuccessfulSync records the completed sync. Unlike the other ops it takes the account
+// and remote ids as plain strings (not RemoteId wrappers) — recovered from the decompiled client.
+func (c *Client) registerSuccessfulSync() error {
+	h, err := c.household()
+	if err != nil {
+		return err
+	}
+	_, err = c.soapCall(EndpointRemoteManager, ActionRegisterSuccessSync, buildRegisterSuccessfulSyncRequest(h.AccountID, h.RemoteID))
+	return err
 }
 
 // fireRemoteIDOp runs a RemoteId-wrapped operation whose return value is not needed (a fire

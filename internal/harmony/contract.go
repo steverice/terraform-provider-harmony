@@ -75,11 +75,4 @@ const (
 	DCCommon        = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.Common.Contracts.Data"
 	NSArrays        = "http://schemas.microsoft.com/2003/10/Serialization/Arrays"
 	NSSerialization = "http://schemas.microsoft.com/2003/10/Serialization/"
-
-	// DCRemoteID is the DataContract namespace of the RemoteId ID-wrapper type carried by
-	// the CompileManager / RemoteManager operations. Best-derived from the WSDL ns family;
-	// the exact suffix is one of the byte-level unknowns flagged in the design spec §7
-	// ("validate against the live service at PoC time"). Only the namespace URI and the
-	// member local-name matter on the wire — the XML prefix WCF assigns is irrelevant.
-	DCRemoteID = "http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.DataContract.Account"
 )
