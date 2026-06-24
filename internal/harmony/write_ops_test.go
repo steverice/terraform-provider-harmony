@@ -147,6 +147,60 @@ func TestEditCommandInMapEscapes(t *testing.T) {
 	}
 }
 
+// TestEditActivityRole covers role retarget: within the activity inner, the DisplayActivityRole's
+// target device, selected input, and power orders are spliced, while the sibling role, the role's
+// OWN Id (distinct from SelectedInput's Id), and every other byte are preserved.
+func TestEditActivityRole(t *testing.T) {
+	dc := dcCommonNS
+	role := func(itype, dev, roleID, powOff, powOn, inputID, inputName string) string {
+		return `<a:AbstractActivityRole i:type="a:` + itype + `">` +
+			`<a:DeviceId xmlns:b="` + dc + `"><b:IsPersisted>true</b:IsPersisted><b:Value i:type="c:long">` + dev + `</b:Value></a:DeviceId>` +
+			`<a:Id><IsPersisted xmlns="` + dc + `">true</IsPersisted><Value xmlns="` + dc + `">` + roleID + `</Value></a:Id>` +
+			`<a:PowerOffOrder>` + powOff + `</a:PowerOffOrder><a:PowerOnOrder>` + powOn + `</a:PowerOnOrder>` +
+			`<a:SelectedInput><a:ChannelNumber i:nil="true"/>` +
+			`<a:Id><IsPersisted xmlns="` + dc + `">true</IsPersisted><Value xmlns="` + dc + `">` + inputID + `</Value></a:Id>` +
+			`<a:Name>` + inputName + `</a:Name></a:SelectedInput>` +
+			`</a:AbstractActivityRole>`
+	}
+	inner := []byte(`<a:Name>Watch TV</a:Name><a:Roles>` +
+		role("DisplayActivityRole", "46091043", "166766539", "1", "1", "117337871", "HDMI 4") +
+		role("VolumeActivityRole", "50153037", "166766541", "2", "2", "117337872", "HDMI ARC") +
+		`</a:Roles>`)
+
+	on, off := 3, 4
+	out, err := editActivityRole(inner, RoleEdit{Type: "DisplayActivityRole", Device: "60000000", SelectedInput: "99999999", PowerOnOrder: &on, PowerOffOrder: &off})
+	if err != nil {
+		t.Fatalf("editActivityRole: %v", err)
+	}
+	s := string(out)
+	// Display role retargeted on all four fields.
+	if !strings.Contains(s, `<b:Value i:type="c:long">60000000</b:Value></a:DeviceId>`) {
+		t.Errorf("display device not retargeted:\n%s", s)
+	}
+	if !strings.Contains(s, `>99999999</Value>`) || strings.Contains(s, `>117337871</Value>`) {
+		t.Errorf("display selected input not retargeted (want input 99999999, not 117337871):\n%s", s)
+	}
+	if !strings.Contains(s, `<a:PowerOnOrder>3</a:PowerOnOrder>`) || !strings.Contains(s, `<a:PowerOffOrder>4</a:PowerOffOrder>`) {
+		t.Errorf("display power orders not set:\n%s", s)
+	}
+	// The display role's OWN Id (166766539) is preserved — only SelectedInput's input id changed.
+	if !strings.Contains(s, `>166766539</Value>`) {
+		t.Errorf("display role's own Id was clobbered:\n%s", s)
+	}
+	// The Volume role is entirely untouched.
+	if !strings.Contains(s, role("VolumeActivityRole", "50153037", "166766541", "2", "2", "117337872", "HDMI ARC")) {
+		t.Errorf("Volume role was modified:\n%s", s)
+	}
+}
+
+func TestEditActivityRoleNotFound(t *testing.T) {
+	inner := []byte(`<a:Roles><a:AbstractActivityRole i:type="a:VolumeActivityRole"><a:PowerOnOrder>1</a:PowerOnOrder></a:AbstractActivityRole></a:Roles>`)
+	on := 2
+	if _, err := editActivityRole(inner, RoleEdit{Type: "DisplayActivityRole", PowerOnOrder: &on}); err == nil {
+		t.Error("expected error when the role type is absent")
+	}
+}
+
 // TestUpdateButtonCommands drives the full write composition against an httptest router:
 // bootstrap (GetMyHousehold) -> read (GetButtonMaps) -> persist (SaveButtonMaps). It asserts the
 // edited command and the filled surface id land in the SaveButtonMaps body.

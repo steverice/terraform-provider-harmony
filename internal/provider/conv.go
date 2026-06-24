@@ -32,13 +32,22 @@ func applyActivity(m *activityModel, a harmony.Activity) {
 	m.Order = types.Int64Value(int64(a.Order))
 	for i := range m.Roles {
 		for _, role := range a.Roles {
-			if role.Type == m.Roles[i].Type.ValueString() {
-				m.Roles[i].Device = types.StringValue(role.DeviceID)
-				m.Roles[i].SelectedInput = optStr(role.SelectedInput)
-				m.Roles[i].PowerOnOrder = optInt(role.PowerOnOrder)
-				m.Roles[i].PowerOffOrder = optInt(role.PowerOffOrder)
-				break
+			if role.Type != m.Roles[i].Type.ValueString() {
+				continue
 			}
+			// Device is required (always managed); the optional fields carry through — only the
+			// ones the config sets are refreshed, so an unset field doesn't show a perpetual diff.
+			m.Roles[i].Device = types.StringValue(role.DeviceID)
+			if !m.Roles[i].SelectedInput.IsNull() {
+				m.Roles[i].SelectedInput = optStr(role.SelectedInput)
+			}
+			if !m.Roles[i].PowerOnOrder.IsNull() {
+				m.Roles[i].PowerOnOrder = optInt(role.PowerOnOrder)
+			}
+			if !m.Roles[i].PowerOffOrder.IsNull() {
+				m.Roles[i].PowerOffOrder = optInt(role.PowerOffOrder)
+			}
+			break
 		}
 	}
 }

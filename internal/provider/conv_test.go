@@ -15,15 +15,19 @@ func TestApplyActivity(t *testing.T) {
 	// unmanaged live roles are NOT added, so an activity managing just name/order shows no role drift.
 	m := &activityModel{
 		ID: types.StringValue("30278677"),
-		Roles: []roleModel{
-			{Type: types.StringValue("DisplayActivityRole"), Device: types.StringValue("46091043")},
-		},
+		Roles: []roleModel{{
+			Type:          types.StringValue("DisplayActivityRole"),
+			Device:        types.StringValue("00000000"), // stale -> refreshed
+			SelectedInput: types.StringValue("00000000"), // managed (set) -> refreshed
+			PowerOnOrder:  types.Int64Value(9),           // managed -> refreshed
+			// PowerOffOrder left null -> unmanaged, must stay null (field-level carry-through)
+		}},
 	}
 	applyActivity(m, harmony.Activity{
 		ID: "30278677", Name: "Watch TV", Order: 2,
 		Roles: []harmony.ActivityRole{
-			{Type: "DisplayActivityRole", DeviceID: "46091043", SelectedInput: "117337871", PowerOnOrder: intPtr(1)},
-			{Type: "VolumeActivityRole", DeviceID: "50153037"}, // unmanaged -> not added
+			{Type: "DisplayActivityRole", DeviceID: "46091043", SelectedInput: "117337871", PowerOnOrder: intPtr(1), PowerOffOrder: intPtr(5)},
+			{Type: "VolumeActivityRole", DeviceID: "50153037"}, // unmanaged role -> not added
 		},
 	})
 
@@ -33,9 +37,11 @@ func TestApplyActivity(t *testing.T) {
 	if len(m.Roles) != 1 {
 		t.Fatalf("carry-through: managed roles should stay 1 (unmanaged VolumeActivityRole not added), got %d", len(m.Roles))
 	}
-	if m.Roles[0].Type.ValueString() != "DisplayActivityRole" || m.Roles[0].Device.ValueString() != "46091043" ||
-		m.Roles[0].SelectedInput.ValueString() != "117337871" || m.Roles[0].PowerOnOrder.ValueInt64() != 1 {
-		t.Errorf("managed role not refreshed from live: %+v", m.Roles[0])
+	if m.Roles[0].Device.ValueString() != "46091043" || m.Roles[0].SelectedInput.ValueString() != "117337871" || m.Roles[0].PowerOnOrder.ValueInt64() != 1 {
+		t.Errorf("managed role fields not refreshed from live: %+v", m.Roles[0])
+	}
+	if !m.Roles[0].PowerOffOrder.IsNull() {
+		t.Errorf("unmanaged PowerOffOrder should stay null (field carry-through), got %v", m.Roles[0].PowerOffOrder)
 	}
 }
 

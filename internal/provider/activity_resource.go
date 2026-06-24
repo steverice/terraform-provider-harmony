@@ -165,8 +165,8 @@ func (r *activityResource) ImportState(ctx context.Context, req resource.ImportS
 }
 
 // writeActivity persists the managed activity fields via the full-fidelity raw round-trip
-// (UpdateActivity), not the lossy DTO. v1 covers the top-level Name + order; role editing
-// (nested, polymorphic) is a follow-on.
+// (UpdateActivity), not the lossy DTO: the top-level Name/order plus any managed roles (device,
+// selected input, power orders). Each role's optional fields are sent only when set in config.
 func (r *activityResource) writeActivity(m activityModel) error {
 	edits := harmony.ActivityEdit{}
 	if !m.Name.IsNull() && !m.Name.IsUnknown() {
@@ -175,8 +175,24 @@ func (r *activityResource) writeActivity(m activityModel) error {
 	if !m.Order.IsNull() && !m.Order.IsUnknown() {
 		edits["ActivityOrder"] = strconv.FormatInt(m.Order.ValueInt64(), 10)
 	}
-	if len(edits) == 0 {
-		return nil // nothing to write (e.g. roles-only — not yet supported)
+	roles := make([]harmony.RoleEdit, 0, len(m.Roles))
+	for _, role := range m.Roles {
+		re := harmony.RoleEdit{Type: role.Type.ValueString(), Device: role.Device.ValueString()}
+		if !role.SelectedInput.IsNull() && !role.SelectedInput.IsUnknown() {
+			re.SelectedInput = role.SelectedInput.ValueString()
+		}
+		if !role.PowerOnOrder.IsNull() && !role.PowerOnOrder.IsUnknown() {
+			v := int(role.PowerOnOrder.ValueInt64())
+			re.PowerOnOrder = &v
+		}
+		if !role.PowerOffOrder.IsNull() && !role.PowerOffOrder.IsUnknown() {
+			v := int(role.PowerOffOrder.ValueInt64())
+			re.PowerOffOrder = &v
+		}
+		roles = append(roles, re)
 	}
-	return r.client.UpdateActivity(m.ID.ValueString(), edits)
+	if len(edits) == 0 && len(roles) == 0 {
+		return nil // nothing to write
+	}
+	return r.client.UpdateActivity(m.ID.ValueString(), edits, roles...)
 }

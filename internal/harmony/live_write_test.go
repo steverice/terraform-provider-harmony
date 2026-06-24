@@ -327,6 +327,73 @@ func activityName(acts []Activity, id string) string {
 	return ""
 }
 
+func roleOf(acts []Activity, activityID, roleType string) (ActivityRole, bool) {
+	for _, a := range acts {
+		if a.ID == activityID {
+			for _, r := range a.Roles {
+				if r.Type == roleType {
+					return r, true
+				}
+			}
+		}
+	}
+	return ActivityRole{}, false
+}
+
+// TestLiveActivityRoleWrite validates the activity ROLE write path on a PLAYGROUND hub: it bumps a
+// role's PowerOnOrder via UpdateActivity's role edits (the same nested splice that retargets a
+// role's device/input), confirms it persisted, and reverts. Skipped unless HARMONY_ALLOW_WRITES=1.
+func TestLiveActivityRoleWrite(t *testing.T) {
+	if os.Getenv("HARMONY_ALLOW_WRITES") != "1" {
+		t.Skip("set HARMONY_ALLOW_WRITES=1 (+ creds, HARMONY_REMOTE_ID=playground) to run the role write")
+	}
+	email, pw := os.Getenv("HARMONY_EMAIL"), os.Getenv("HARMONY_PASSWORD")
+	if email == "" || pw == "" {
+		t.Fatal("creds required")
+	}
+	c := NewClient(Config{Email: email, Password: pw, RemoteID: os.Getenv("HARMONY_REMOTE_ID"), AllowLive: true, AllowWrites: true})
+	if err := c.Login(); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	read := func() []Activity { a, _ := c.GetActivities(); return a }
+
+	// Find any activity role that currently carries a PowerOnOrder.
+	var actID, roleType string
+	var origOn int
+	for _, a := range read() {
+		for _, r := range a.Roles {
+			if r.PowerOnOrder != nil {
+				actID, roleType, origOn = a.ID, r.Type, *r.PowerOnOrder
+				break
+			}
+		}
+		if actID != "" {
+			break
+		}
+	}
+	if actID == "" {
+		t.Skip("no activity role with a PowerOnOrder found on this hub")
+	}
+	bumped := origOn + 10
+	t.Logf("activity %s role %s PowerOnOrder %d -> %d", actID, roleType, origOn, bumped)
+
+	if err := c.UpdateActivity(actID, ActivityEdit{}, RoleEdit{Type: roleType, PowerOnOrder: &bumped}); err != nil {
+		t.Fatalf("role write: %v", err)
+	}
+	if r, _ := roleOf(read(), actID, roleType); r.PowerOnOrder == nil || *r.PowerOnOrder != bumped {
+		t.Fatalf("role PowerOnOrder did NOT persist: %v, want %d", r.PowerOnOrder, bumped)
+	}
+	t.Logf("role write persisted (verified via re-read)")
+
+	if err := c.UpdateActivity(actID, ActivityEdit{}, RoleEdit{Type: roleType, PowerOnOrder: &origOn}); err != nil {
+		t.Fatalf("revert: %v", err)
+	}
+	if r, _ := roleOf(read(), actID, roleType); r.PowerOnOrder == nil || *r.PowerOnOrder != origOn {
+		t.Fatalf("revert FAILED: %v, want %d (restore from backup!)", r.PowerOnOrder, origOn)
+	}
+	t.Logf("✅ role PowerOnOrder reverted to %d — restored", origOn)
+}
+
 func activityOrder(acts []Activity, id string) (int, bool) {
 	for _, a := range acts {
 		if a.ID == id {

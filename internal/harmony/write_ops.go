@@ -5,6 +5,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -276,10 +278,162 @@ func editTopLevelField(inner []byte, element, newValue string) ([]byte, error) {
 // ActivityEdit is a set of top-level field changes for one activity (e.g. Name, ActivityOrder).
 type ActivityEdit map[string]string
 
-// UpdateActivity applies top-level field edits to an existing activity via the full-fidelity raw
-// round-trip: read raw SimpleGetActivities, splice each field in place, repost the single activity
-// via ActivityManager.SaveActivities(accountId, {activity}). Gated by requireWrites.
-func (c *Client) UpdateActivity(activityID string, edits ActivityEdit) error {
+// RoleEdit is a change to one of an activity's roles, identified by its subtype (Type, e.g.
+// DisplayActivityRole). Empty/nil fields are left unchanged: Device retargets the role's device,
+// SelectedInput retargets the input (its Id), and the power orders set the on/off sequence.
+type RoleEdit struct {
+	Type          string
+	Device        string
+	SelectedInput string
+	PowerOnOrder  *int
+	PowerOffOrder *int
+}
+
+// editActivityRole performs byte-precise, fidelity-preserving edits of one role within an
+// activity's inner XML: it finds the AbstractActivityRole whose xsi:type local name equals e.Type
+// and splices the requested fields — the role's direct DeviceId Value, its SelectedInput's Id
+// Value, and/or PowerOnOrder/PowerOffOrder — leaving the role's own Id, sibling roles, and every
+// other byte untouched. Requires exactly one role of that type.
+func editActivityRole(inner []byte, e RoleEdit) ([]byte, error) {
+	dec := xml.NewDecoder(bytes.NewReader(inner))
+	var stack []string
+	var inRole bool
+	// tentative ranges within the target role (reset when the role starts).
+	var devS, devE, inS, inE, onS, onE, offS, offE int64 = -1, -1, -1, -1, -1, -1, -1, -1
+	var capDev, capIn, capOn, capOff bool
+	// committed ranges for the matched role.
+	var fDev, fDevE, fIn, fInE, fOn, fOnE, fOff, fOffE int64 = -1, -1, -1, -1, -1, -1, -1, -1
+	matches := 0
+
+	at := func(d int) string {
+		if i := len(stack) - 1 - d; i >= 0 {
+			return stack[i]
+		}
+		return ""
+	}
+	for {
+		off := dec.InputOffset()
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			name := t.Name.Local
+			parent, grand := at(0), at(1)
+			if name == "AbstractActivityRole" {
+				// Match the xsi:type by attribute local name — the extracted activity fragment has
+				// no xmlns:i declaration, so the prefix won't resolve to the xsi namespace.
+				var itype string
+				for _, a := range t.Attr {
+					if a.Name.Local == "type" {
+						itype = stripNSPrefix(a.Value)
+					}
+				}
+				inRole = itype == e.Type
+				if inRole {
+					devS, devE, inS, inE, onS, onE, offS, offE = -1, -1, -1, -1, -1, -1, -1, -1
+				}
+			}
+			if inRole {
+				switch {
+				case name == "Value" && parent == "DeviceId" && grand == "AbstractActivityRole":
+					devS, capDev = dec.InputOffset(), true
+				case name == "Value" && parent == "Id" && grand == "SelectedInput":
+					inS, capIn = dec.InputOffset(), true
+				case name == "PowerOnOrder" && parent == "AbstractActivityRole":
+					onS, capOn = dec.InputOffset(), true
+				case name == "PowerOffOrder" && parent == "AbstractActivityRole":
+					offS, capOff = dec.InputOffset(), true
+				}
+			}
+			stack = append(stack, name)
+		case xml.EndElement:
+			switch t.Name.Local {
+			case "Value":
+				if capDev {
+					devE, capDev = off, false
+				} else if capIn {
+					inE, capIn = off, false
+				}
+			case "PowerOnOrder":
+				if capOn {
+					onE, capOn = off, false
+				}
+			case "PowerOffOrder":
+				if capOff {
+					offE, capOff = off, false
+				}
+			case "AbstractActivityRole":
+				if inRole {
+					fDev, fDevE, fIn, fInE, fOn, fOnE, fOff, fOffE = devS, devE, inS, inE, onS, onE, offS, offE
+					matches++
+					inRole = false
+				}
+			}
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		}
+	}
+
+	if matches == 0 {
+		return nil, fmt.Errorf("harmony: activity has no %q role to edit", e.Type)
+	}
+	if matches > 1 {
+		return nil, fmt.Errorf("harmony: role %q is ambiguous (%d matches)", e.Type, matches)
+	}
+
+	type splice struct {
+		start, end int64
+		text       string
+	}
+	var splices []splice
+	add := func(s, en int64, text, field string) error {
+		if s < 0 {
+			return fmt.Errorf("harmony: role %q has no %s to set", e.Type, field)
+		}
+		splices = append(splices, splice{s, en, text})
+		return nil
+	}
+	if e.Device != "" {
+		if err := add(fDev, fDevE, e.Device, "DeviceId"); err != nil {
+			return nil, err
+		}
+	}
+	if e.SelectedInput != "" {
+		if err := add(fIn, fInE, e.SelectedInput, "SelectedInput"); err != nil {
+			return nil, err
+		}
+	}
+	if e.PowerOnOrder != nil {
+		if err := add(fOn, fOnE, strconv.Itoa(*e.PowerOnOrder), "PowerOnOrder"); err != nil {
+			return nil, err
+		}
+	}
+	if e.PowerOffOrder != nil {
+		if err := add(fOff, fOffE, strconv.Itoa(*e.PowerOffOrder), "PowerOffOrder"); err != nil {
+			return nil, err
+		}
+	}
+	sort.Slice(splices, func(i, j int) bool { return splices[i].start < splices[j].start })
+
+	var b bytes.Buffer
+	var pos int64
+	for _, s := range splices {
+		b.Write(inner[pos:s.start])
+		xml.EscapeText(&b, []byte(s.text))
+		pos = s.end
+	}
+	b.Write(inner[pos:])
+	return b.Bytes(), nil
+}
+
+// UpdateActivity applies top-level field edits (and optional role edits) to an existing activity
+// via the full-fidelity raw round-trip: read raw SimpleGetActivities, splice each top-level field
+// and each role in place, repost the single activity via SaveActivities(accountId, {activity}).
+// Gated by requireWrites.
+func (c *Client) UpdateActivity(activityID string, edits ActivityEdit, roles ...RoleEdit) error {
 	if err := c.requireWrites(); err != nil {
 		return err
 	}
@@ -293,6 +447,11 @@ func (c *Client) UpdateActivity(activityID string, edits ActivityEdit) error {
 	}
 	for field, val := range edits {
 		if inner, err = editTopLevelField(inner, field, val); err != nil {
+			return err
+		}
+	}
+	for _, r := range roles {
+		if inner, err = editActivityRole(inner, r); err != nil {
 			return err
 		}
 	}
