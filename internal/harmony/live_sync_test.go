@@ -59,14 +59,16 @@ func TestLiveSyncProbe(t *testing.T) {
 	// times printing each token (so the real status progression/vocabulary is visible), instead of
 	// the blind 60s StartCompileAndSync poll. RegisterSuccessfulSync is only sent on a real complete.
 	if changed {
-		t.Log("StartCompile…")
-		if e := c.fireRemoteIDOp(EndpointCompileManager, ActionStartCompile, "StartCompile"); e != nil {
-			// The bare StartCompile(remoteId) overload faults 1000; the client uses a locale-based
-			// compile (StartCompileWithLocaleId). Don't flag a push on a failed compile.
-			t.Logf("StartCompile (bare overload) faulted — needs the WithLocale variant: %v", e)
+		locale := os.Getenv("HARMONY_LOCALE")
+		if locale == "" {
+			locale = "en-US" // the household's RemoteLanguage/DefaultLanguage
+		}
+		t.Logf("StartCompileWithLocale(localeId=%q)…", locale)
+		if _, e := c.soapCall(EndpointCompileManager, ActionStartCompileLocale, buildStartCompileWithLocaleRequest(rid, locale)); e != nil {
+			t.Logf("StartCompileWithLocale faulted: %v", e)
 			t.Skip("compile not completed; halting before the push (and the physical hub must be online to pull anyway)")
 		}
-		t.Log("StartCompile OK (server-side compile)")
+		t.Log("StartCompileWithLocale OK (server-side compile)")
 	}
 	t.Log("SetRemoteSyncRequired(true)…")
 	if e := c.setRemoteSyncRequired(true); e != nil {

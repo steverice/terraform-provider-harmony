@@ -114,6 +114,14 @@ func buildSetRemoteSyncRequest(remoteID string, required bool) (string, error) {
 		TempuriNS, idValueXML(remoteID), required), nil
 }
 
+// buildStartCompileWithLocaleRequest builds CompileManager.StartCompileWithLocale(remoteId, localeId)
+// — the locale-aware compile the client uses (the bare StartCompile(remoteId) overload faults 1000).
+// remoteId is a RemoteId Id-wrapper; localeId is a plain string (e.g. the household's "en-US").
+func buildStartCompileWithLocaleRequest(remoteID, localeID string) string {
+	return fmt.Sprintf(`<StartCompileWithLocale xmlns="%s"><remoteId>%s</remoteId><localeId>%s</localeId></StartCompileWithLocale>`,
+		TempuriNS, idValueXML(remoteID), escapeXML(localeID))
+}
+
 // buildRegisterSuccessfulSyncRequest builds RemoteManager.RegisterSuccessfulSync(accountId, remoteId)
 // — both plain string parameters (recovered from the decompiled client), NOT Id wrappers.
 func buildRegisterSuccessfulSyncRequest(accountID, remoteID string) string {
