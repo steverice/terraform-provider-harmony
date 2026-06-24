@@ -6,27 +6,41 @@ import (
 	"testing"
 )
 
-// deviceButtons returns a "group/name->device:command" summary for the device's map, for
-// comparing config before/after a write.
-func deviceButtons(maps []ButtonMap, mapID string) string {
+// deviceButtons / buttonCmd summarize a device's bindings, matched by the stable DeviceId
+// (ButtonMapIdentifier goes nil once a device map is saved as a user override).
+func deviceButtons(maps []ButtonMap, deviceID string) string {
 	for _, m := range maps {
-		if m.ID == mapID {
-			s := ""
-			for _, b := range m.Buttons {
-				s += fmt.Sprintf("%s/%s->%s:%s;", b.Group, b.Name, b.Action.DeviceID, b.Action.Command)
+		if m.DeviceID != deviceID {
+			continue
+		}
+		s := ""
+		for _, b := range m.Buttons {
+			s += fmt.Sprintf("%s/%s->%s:%s;", b.Group, b.Name, b.Action.DeviceID, b.Action.Command)
+		}
+		return s
+	}
+	return ""
+}
+
+func buttonCmd(maps []ButtonMap, deviceID, name string) string {
+	for _, m := range maps {
+		if m.DeviceID != deviceID {
+			continue
+		}
+		for _, b := range m.Buttons {
+			if b.Name == name {
+				return b.Action.Command
 			}
-			return s
 		}
 	}
 	return ""
 }
 
-// TestLiveWritePoC runs the write PoC against a PLAYGROUND hub (set HARMONY_REMOTE_ID to the
-// playground remote id). Skipped unless HARMONY_ALLOW_WRITES=1. Step 1 here is the NO-OP write:
-// repost the target device's button map UNCHANGED, then re-read and confirm the config is
-// unchanged — proving the write path (UpdateDeviceModeButtonMaps) is harmless before any real
-// edit. The wrapper namespaces are validated live (iterate if it faults). NEVER point this at a
-// hub you care about.
+// TestLiveWritePoC runs the full write PoC against a PLAYGROUND hub (set HARMONY_REMOTE_ID to the
+// playground remote id). Skipped unless HARMONY_ALLOW_WRITES=1. It (1) reposts the target device's
+// button map unchanged (no-op) and confirms the bindings are unchanged, then (2) flips one button's
+// command, re-reads to confirm it PERSISTED, and reverts. The write op is SaveButtonMaps with the
+// surface ids filled. NEVER point this at a hub you care about — it mutates the config.
 func TestLiveWritePoC(t *testing.T) {
 	if os.Getenv("HARMONY_ALLOW_WRITES") != "1" {
 		t.Skip("set HARMONY_ALLOW_WRITES=1 (+ HARMONY_ALLOW_LIVE, creds, HARMONY_REMOTE_ID=playground) to run the write PoC")
@@ -39,113 +53,73 @@ func TestLiveWritePoC(t *testing.T) {
 	if deviceID == "" {
 		deviceID = "46091044" // DirecTV on the parents' playground hub
 	}
-	mapID := "device_" + deviceID
 
-	c := NewClient(Config{
-		Email: email, Password: pw,
-		RemoteID:    os.Getenv("HARMONY_REMOTE_ID"),
-		AllowLive:   true,
-		AllowWrites: true,
-	})
+	c := NewClient(Config{Email: email, Password: pw, RemoteID: os.Getenv("HARMONY_REMOTE_ID"), AllowLive: true, AllowWrites: true})
 	if err := c.Login(); err != nil {
 		t.Fatalf("login: %v", err)
 	}
-
-	// Read current config.
-	raw1, err := c.getButtonMapsRaw()
+	hh, err := c.household()
 	if err != nil {
-		t.Fatalf("read: %v", err)
+		t.Fatalf("household: %v", err)
 	}
-	before, _ := parseButtonMaps(raw1)
-	beforeSummary := deviceButtons(before, mapID)
-	t.Logf("BEFORE %s: %s", mapID, beforeSummary)
+	surface := hh.SurfaceID
 
-	inner, itype, err := extractButtonMap(raw1, mapID)
-	if err != nil {
-		t.Fatalf("extract %s: %v", mapID, err)
-	}
-	t.Logf("extracted %s: itype=%q, %d bytes inner", mapID, itype, len(inner))
-
-	// NO-OP write: repost the map unchanged.
-	body := buildSaveButtonMapsRequest(inner, itype)
-	resp, err := c.soapCall(EndpointButtonMapping, ActionSaveButtonMaps, body)
-	if err != nil {
-		t.Fatalf("NO-OP write failed (wrapper needs another live iteration): %v", err)
-	}
-	rs := string(resp)
-	if len(rs) > 500 {
-		rs = rs[:500]
-	}
-	t.Logf("NO-OP write returned HTTP 200; body: %s", rs)
-
-	// Re-read and confirm the device's bindings are unchanged.
-	raw2, err := c.getButtonMapsRaw()
-	if err != nil {
-		t.Fatalf("re-read: %v", err)
-	}
-	after, _ := parseButtonMaps(raw2)
-	afterSummary := deviceButtons(after, mapID)
-	if afterSummary != beforeSummary {
-		t.Fatalf("NO-OP write CHANGED the config!\nbefore: %s\nafter:  %s", beforeSummary, afterSummary)
-	}
-	t.Logf("STEP 1 OK: no-op write left %s unchanged", mapID)
-
-	// ---- STEP 2: a reversible change — flip one button's command, verify, revert. ----
-	const btn = "Blue"
-	orig := buttonCmd(after, mapID, btn)
-	if orig == "" {
-		t.Skipf("no %q button on %s to test with", btn, mapID)
-	}
-	const tmp = "Yellow"
-	t.Logf("STEP 2: changing %s/%s command %s -> %s", mapID, btn, orig, tmp)
-
-	writeEdit := func(raw []byte, command string) []byte {
-		edited, err := editButtonCommand(raw, mapID, btn, command)
+	read := func() []ButtonMap {
+		raw, err := c.getButtonMapsRaw()
 		if err != nil {
-			t.Fatalf("editButtonCommand %s=%s: %v", btn, command, err)
+			t.Fatalf("read: %v", err)
 		}
-		in, it, err := extractButtonMap(edited, mapID)
+		m, _ := parseButtonMaps(raw)
+		return m
+	}
+	// save reposts the device's map (optionally edited) via SaveButtonMaps, surface ids filled.
+	save := func(editCmd, command string) {
+		raw, err := c.getButtonMapsRaw()
 		if err != nil {
-			t.Fatalf("extract after edit: %v", err)
+			t.Fatalf("read for save: %v", err)
 		}
-		if _, err := c.soapCall(EndpointButtonMapping, ActionSaveButtonMaps, buildSaveButtonMapsRequest(in, it)); err != nil {
-			t.Fatalf("write %s=%s: %v", btn, command, err)
-		}
-		reread, err := c.getButtonMapsRaw()
+		inner, itype, err := extractButtonMap(raw, deviceID)
 		if err != nil {
-			t.Fatalf("re-read: %v", err)
+			t.Fatalf("extract device %s: %v", deviceID, err)
 		}
-		return reread
-	}
-
-	// change -> verify
-	r := writeEdit(raw2, tmp)
-	got, _ := parseButtonMaps(r)
-	if c := buttonCmd(got, mapID, btn); c != tmp {
-		t.Fatalf("after change: %s/%s = %q, want %q", mapID, btn, c, tmp)
-	}
-	t.Logf("STEP 2a OK: %s/%s is now %q (verified via re-read)", mapID, btn, tmp)
-
-	// revert -> verify
-	r = writeEdit(r, orig)
-	got, _ = parseButtonMaps(r)
-	if c := buttonCmd(got, mapID, btn); c != orig {
-		t.Fatalf("after revert: %s/%s = %q, want %q (NOT REVERTED — restore from backup!)", mapID, btn, c, orig)
-	}
-	t.Logf("STEP 2b OK: reverted %s/%s back to %q — config restored", mapID, btn, orig)
-}
-
-// buttonCmd returns the command bound to group-agnostic button name on the given map, or "".
-func buttonCmd(maps []ButtonMap, mapID, name string) string {
-	for _, m := range maps {
-		if m.ID != mapID {
-			continue
-		}
-		for _, b := range m.Buttons {
-			if b.Name == name {
-				return b.Action.Command
+		if editCmd != "" {
+			if inner, err = editCommandInMap(inner, editCmd, command); err != nil {
+				t.Fatalf("edit %s=%s: %v", editCmd, command, err)
 			}
 		}
+		if _, err := c.soapCall(EndpointButtonMapping, ActionSaveButtonMaps, buildSaveButtonMapsRequest(setSurfaceIDs(inner, surface), itype)); err != nil {
+			t.Fatalf("SaveButtonMaps: %v", err)
+		}
 	}
-	return ""
+
+	before := deviceButtons(read(), deviceID)
+	t.Logf("BEFORE device %s: %s", deviceID, before)
+
+	// STEP 1 — no-op write, verify bindings unchanged.
+	save("", "")
+	if got := deviceButtons(read(), deviceID); got != before {
+		t.Fatalf("no-op write CHANGED bindings!\nbefore: %s\nafter:  %s", before, got)
+	}
+	t.Logf("STEP 1 OK: no-op SaveButtonMaps left device %s bindings unchanged", deviceID)
+
+	// STEP 2 — flip a button command, verify it persisted, revert.
+	const btn = "Blue"
+	orig := buttonCmd(read(), deviceID, btn)
+	if orig == "" {
+		t.Skipf("no %q button on device %s", btn, deviceID)
+	}
+	const tmp = "Yellow"
+	t.Logf("STEP 2: %s command %s -> %s", btn, orig, tmp)
+
+	save(btn, tmp)
+	if got := buttonCmd(read(), deviceID, btn); got != tmp {
+		t.Fatalf("change did NOT persist: %s = %q, want %q", btn, got, tmp)
+	}
+	t.Logf("STEP 2a OK: %s is now %q (persisted, verified via re-read)", btn, tmp)
+
+	save(btn, orig)
+	if got := buttonCmd(read(), deviceID, btn); got != orig {
+		t.Fatalf("revert FAILED: %s = %q, want %q (restore from backup!)", btn, got, orig)
+	}
+	t.Logf("STEP 2b OK: reverted %s back to %q — config restored", btn, orig)
 }
