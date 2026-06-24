@@ -1,0 +1,76 @@
+package provider
+
+import (
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
+)
+
+// testAccPlaygroundRemoteID is the parents' throwaway hub the button-map fixtures target.
+const testAccPlaygroundRemoteID = "10862593"
+
+// TestAccButtonMapResource exercises the full harmony_button_map lifecycle against the playground:
+// Create writes a device override (Menu -> Clear), the post-apply refresh confirms it persisted
+// (stable plan), and the framework's Destroy drives the Delete path, which restores the device map
+// to its system default — verified out-of-band by CheckDestroy. Self-cleaning; runs only on the
+// known playground hub (the device/button ids are fixtures of that hub).
+func TestAccButtonMapResource(t *testing.T) {
+	if os.Getenv("HARMONY_REMOTE_ID") != testAccPlaygroundRemoteID {
+		t.Skipf("button-map acceptance fixtures target the playground hub %s; set HARMONY_REMOTE_ID to it", testAccPlaygroundRemoteID)
+	}
+	const device = "46091040" // a device on the playground; its Menu button defaults to command "Menu"
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheckWrites(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckButtonMapRestored(t, device),
+		Steps: []resource.TestStep{
+			{
+				Config: testAccButtonMapConfig(device, "Clear"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("harmony_button_map.test", "device_id", device),
+					resource.TestCheckResourceAttr("harmony_button_map.test", "id", "device_"+device),
+					resource.TestCheckResourceAttr("harmony_button_map.test", "button.0.name", "Menu"),
+					resource.TestCheckResourceAttr("harmony_button_map.test", "button.0.command", "Clear"),
+				),
+			},
+		},
+	})
+}
+
+func testAccButtonMapConfig(device, command string) string {
+	return fmt.Sprintf(`
+resource "harmony_button_map" "test" {
+  device_id = %q
+  button {
+    group   = "Default"
+    name    = "Menu"
+    device  = %q
+    command = %q
+  }
+}
+`, device, device, command)
+}
+
+// testAccCheckButtonMapRestored confirms Destroy restored the device map to its system default
+// (ButtonMapIdentifier back, no persisted override) — the real proof the Delete path worked.
+func testAccCheckButtonMapRestored(t *testing.T, device string) resource.TestCheckFunc {
+	return func(_ *terraform.State) error {
+		maps, err := testAccClient(t).GetButtonMaps()
+		if err != nil {
+			return err
+		}
+		for _, m := range maps {
+			if m.DeviceID == device {
+				if m.ButtonMapID != "" || m.ID == "" {
+					return fmt.Errorf("device %s not restored to default after destroy: ID=%q ButtonMapID=%q", device, m.ID, m.ButtonMapID)
+				}
+				return nil
+			}
+		}
+		return fmt.Errorf("device %s map not found after destroy", device)
+	}
+}
