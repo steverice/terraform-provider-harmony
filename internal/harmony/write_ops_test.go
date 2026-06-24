@@ -149,3 +149,47 @@ func TestUpdateButtonCommands(t *testing.T) {
 		t.Errorf("save body still has a nil surface wrapper")
 	}
 }
+
+// TestUpdateActivity drives the activity write composition: bootstrap (GetMyHousehold) -> read
+// (SimpleGetActivities) -> persist (SaveActivities), asserting the edited fields + accountId land.
+func TestUpdateActivity(t *testing.T) {
+	acts := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
+		`<SimpleGetActivitiesResponse xmlns="http://tempuri.org/"><SimpleGetActivitiesResult xmlns:a="` + DCActivity + `" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">` +
+		`<a:Activity><a:Id xmlns:b="` + dcCommonNS + `"><b:Value>3001</b:Value></a:Id><a:Name>Watch Blu-Ray</a:Name><a:ActivityOrder>1</a:ActivityOrder></a:Activity>` +
+		`</SimpleGetActivitiesResult></SimpleGetActivitiesResponse></s:Body></s:Envelope>`
+
+	var savedAction, savedBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.Trim(r.Header.Get("SOAPAction"), `"`) {
+		case ActionGetMyHousehold:
+			io.WriteString(w, sampleHouseholdXML) // accountId 111
+		case ActionSimpleGetActivities:
+			io.WriteString(w, acts)
+		case ActionSaveActivities:
+			b, _ := io.ReadAll(r.Body)
+			savedAction, savedBody = ActionSaveActivities, string(b)
+			io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><SaveActivitiesResponse xmlns="http://tempuri.org/"/></s:Body></s:Envelope>`)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true})
+	if err := c.UpdateActivity("3001", ActivityEdit{"Name": "Movies", "ActivityOrder": "2"}); err != nil {
+		t.Fatalf("UpdateActivity: %v", err)
+	}
+	if savedAction != ActionSaveActivities {
+		t.Fatal("SaveActivities was not called")
+	}
+	if !strings.Contains(savedBody, "<a:Name>Movies</a:Name>") {
+		t.Errorf("save body missing renamed activity:\n%s", savedBody)
+	}
+	if !strings.Contains(savedBody, "<a:ActivityOrder>2</a:ActivityOrder>") {
+		t.Errorf("save body missing reordered activity")
+	}
+	if strings.Contains(savedBody, "Watch Blu-Ray") || strings.Contains(savedBody, "<a:ActivityOrder>1<") {
+		t.Errorf("save body still has the old name/order")
+	}
+	if !strings.Contains(savedBody, "111") { // accountId from the household
+		t.Errorf("save body missing accountId")
+	}
+}

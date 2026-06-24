@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -112,8 +113,8 @@ func (r *activityResource) Create(ctx context.Context, req resource.CreateReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.SaveActivities([]harmony.Activity{toActivity(plan)}); err != nil {
-		resp.Diagnostics.AddError("SaveActivities failed", err.Error())
+	if err := r.writeActivity(plan); err != nil {
+		resp.Diagnostics.AddError("activity write failed", err.Error())
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -147,8 +148,8 @@ func (r *activityResource) Update(ctx context.Context, req resource.UpdateReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.SaveActivities([]harmony.Activity{toActivity(plan)}); err != nil {
-		resp.Diagnostics.AddError("SaveActivities failed", err.Error())
+	if err := r.writeActivity(plan); err != nil {
+		resp.Diagnostics.AddError("activity write failed", err.Error())
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -163,28 +164,19 @@ func (r *activityResource) ImportState(ctx context.Context, req resource.ImportS
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-func toActivity(m activityModel) harmony.Activity {
-	a := harmony.Activity{
-		ID:    m.ID.ValueString(),
-		Name:  m.Name.ValueString(),
-		Order: int(m.Order.ValueInt64()),
+// writeActivity persists the managed activity fields via the full-fidelity raw round-trip
+// (UpdateActivity), not the lossy DTO. v1 covers the top-level Name + order; role editing
+// (nested, polymorphic) is a follow-on.
+func (r *activityResource) writeActivity(m activityModel) error {
+	edits := harmony.ActivityEdit{}
+	if !m.Name.IsNull() && !m.Name.IsUnknown() {
+		edits["Name"] = m.Name.ValueString()
 	}
-	for _, role := range m.Roles {
-		a.Roles = append(a.Roles, harmony.ActivityRole{
-			Type:          role.Type.ValueString(),
-			DeviceID:      role.Device.ValueString(),
-			SelectedInput: role.SelectedInput.ValueString(),
-			PowerOnOrder:  int64Ptr(role.PowerOnOrder),
-			PowerOffOrder: int64Ptr(role.PowerOffOrder),
-		})
+	if !m.Order.IsNull() && !m.Order.IsUnknown() {
+		edits["ActivityOrder"] = strconv.FormatInt(m.Order.ValueInt64(), 10)
 	}
-	return a
-}
-
-func int64Ptr(v types.Int64) *int {
-	if v.IsNull() || v.IsUnknown() {
-		return nil
+	if len(edits) == 0 {
+		return nil // nothing to write (e.g. roles-only — not yet supported)
 	}
-	i := int(v.ValueInt64())
-	return &i
+	return r.client.UpdateActivity(m.ID.ValueString(), edits)
 }

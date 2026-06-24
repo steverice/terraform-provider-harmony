@@ -136,6 +136,131 @@ func extractButtonMap(raw []byte, deviceID string) (inner []byte, itype string, 
 	return raw[foundStart:foundEnd], foundItype, nil
 }
 
+// extractActivity returns the inner XML of the <Activity> whose direct-child <Id> Value equals
+// activityID — verbatim, for reposting inside a SaveActivities request.
+func extractActivity(raw []byte, activityID string) ([]byte, error) {
+	dec := xml.NewDecoder(bytes.NewReader(raw))
+	var stack []string
+	var curID string
+	var innerStart, foundStart, foundEnd int64 = -1, -1, -1
+	for {
+		off := dec.InputOffset()
+		tok, e := dec.Token()
+		if e != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			stack = append(stack, t.Name.Local)
+			if t.Name.Local == "Activity" {
+				curID = ""
+				innerStart = dec.InputOffset()
+			}
+		case xml.CharData:
+			// the activity's direct <Id><Value> — stack tail is Activity/Id/Value.
+			if n := len(stack); n >= 3 && stack[n-1] == "Value" && stack[n-2] == "Id" && stack[n-3] == "Activity" {
+				curID += string(t)
+			}
+		case xml.EndElement:
+			if t.Name.Local == "Activity" && curID == activityID && innerStart >= 0 {
+				foundStart, foundEnd = innerStart, off
+			}
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		}
+	}
+	if foundStart < 0 {
+		return nil, fmt.Errorf("harmony: activity %q not found", activityID)
+	}
+	return raw[foundStart:foundEnd], nil
+}
+
+// editTopLevelField splices the text of a top-level element (a direct child of the activity, e.g.
+// <Name> or <ActivityOrder>) in the activity's inner content, leaving every other byte untouched.
+// It targets only the top-level element (parent is the fragment root), so a same-named nested
+// element (e.g. SelectedInput's <Name>) is not affected. Requires exactly one match.
+func editTopLevelField(inner []byte, element, newValue string) ([]byte, error) {
+	dec := xml.NewDecoder(bytes.NewReader(inner))
+	var stack []string
+	var capturing bool
+	var tentStart, spliceStart, spliceEnd int64 = -1, -1, -1
+	matches := 0
+	for {
+		off := dec.InputOffset()
+		tok, e := dec.Token()
+		if e != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			topLevel := len(stack) == 0
+			stack = append(stack, t.Name.Local)
+			if t.Name.Local == element && topLevel {
+				tentStart = dec.InputOffset()
+				capturing = true
+			}
+		case xml.EndElement:
+			if t.Name.Local == element && capturing {
+				spliceStart, spliceEnd = tentStart, off
+				capturing = false
+				matches++
+			}
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		}
+	}
+	if matches != 1 {
+		return nil, fmt.Errorf("harmony: top-level <%s> matched %d times (want 1)", element, matches)
+	}
+	var b bytes.Buffer
+	b.Write(inner[:spliceStart])
+	xml.EscapeText(&b, []byte(newValue))
+	b.Write(inner[spliceEnd:])
+	return b.Bytes(), nil
+}
+
+// ActivityEdit is a set of top-level field changes for one activity (e.g. Name, ActivityOrder).
+type ActivityEdit map[string]string
+
+// UpdateActivity applies top-level field edits to an existing activity via the full-fidelity raw
+// round-trip: read raw SimpleGetActivities, splice each field in place, repost the single activity
+// via ActivityManager.SaveActivities(accountId, {activity}). Gated by requireWrites.
+func (c *Client) UpdateActivity(activityID string, edits ActivityEdit) error {
+	if err := c.requireWrites(); err != nil {
+		return err
+	}
+	raw, err := c.getActivitiesRaw()
+	if err != nil {
+		return err
+	}
+	inner, err := extractActivity(raw, activityID)
+	if err != nil {
+		return err
+	}
+	for field, val := range edits {
+		if inner, err = editTopLevelField(inner, field, val); err != nil {
+			return err
+		}
+	}
+	h, err := c.household()
+	if err != nil {
+		return err
+	}
+	body := buildSaveActivitiesRequest(h.AccountID, inner)
+	_, err = c.soapCall(EndpointActivityManager, ActionSaveActivities, body)
+	return err
+}
+
+// buildSaveActivitiesRequest wraps one activity's inner content into a SaveActivities request:
+// the accountId Id-wrapper + an <activities> collection with a single <Activity> (the edited map).
+func buildSaveActivitiesRequest(accountID string, activityInner []byte) string {
+	return fmt.Sprintf(`<SaveActivities xmlns="%s"><accountId>%s</accountId>`+
+		`<activities xmlns:i="%s" xmlns:a="%s"><a:Activity>%s</a:Activity></activities></SaveActivities>`,
+		TempuriNS, idValueXML(accountID), xsiNS, DCActivity, string(activityInner))
+}
+
 // ButtonEdit is one button-command change to apply to a device's map.
 type ButtonEdit struct {
 	ButtonKey string

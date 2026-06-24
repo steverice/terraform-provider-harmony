@@ -182,6 +182,16 @@ func (c *Client) getButtonMapsRaw() ([]byte, error) {
 // account-scoped via the memoized GetMyHousehold bootstrap) for import and drift inspection.
 // The live call is gated inside soapCall (refuses unless AllowLive).
 func (c *Client) GetActivities() ([]Activity, error) {
+	resp, err := c.getActivitiesRaw()
+	if err != nil {
+		return nil, err
+	}
+	return parseActivities(resp)
+}
+
+// getActivitiesRaw returns the raw SimpleGetActivities response — the full-fidelity source the
+// activity write path edits and reposts.
+func (c *Client) getActivitiesRaw() ([]byte, error) {
 	h, err := c.household()
 	if err != nil {
 		return nil, err
@@ -190,9 +200,5 @@ func (c *Client) GetActivities() ([]Activity, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.soapCall(EndpointUserAccountDirector, ActionSimpleGetActivities, body)
-	if err != nil {
-		return nil, err
-	}
-	return parseActivities(resp)
+	return c.soapCall(EndpointUserAccountDirector, ActionSimpleGetActivities, body)
 }

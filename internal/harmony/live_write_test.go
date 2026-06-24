@@ -123,3 +123,56 @@ func TestLiveWritePoC(t *testing.T) {
 	}
 	t.Logf("STEP 2b OK: reverted %s back to %q — config restored", btn, orig)
 }
+
+func activityName(acts []Activity, id string) string {
+	for _, a := range acts {
+		if a.ID == id {
+			return a.Name
+		}
+	}
+	return ""
+}
+
+// TestLiveActivityWritePoC validates the activity write (SaveActivities) on a PLAYGROUND hub:
+// rename an activity, confirm it persisted, revert. Skipped unless HARMONY_ALLOW_WRITES=1.
+func TestLiveActivityWritePoC(t *testing.T) {
+	if os.Getenv("HARMONY_ALLOW_WRITES") != "1" {
+		t.Skip("set HARMONY_ALLOW_WRITES=1 (+ creds, HARMONY_REMOTE_ID=playground) to run the activity write PoC")
+	}
+	email, pw := os.Getenv("HARMONY_EMAIL"), os.Getenv("HARMONY_PASSWORD")
+	if email == "" || pw == "" {
+		t.Fatal("creds required")
+	}
+	activityID := os.Getenv("HARMONY_POC_ACTIVITY")
+	if activityID == "" {
+		activityID = "30279416" // "Watch Blu-Ray" on the parents' playground hub
+	}
+	c := NewClient(Config{Email: email, Password: pw, RemoteID: os.Getenv("HARMONY_REMOTE_ID"), AllowLive: true, AllowWrites: true})
+	if err := c.Login(); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	read := func() []Activity { a, _ := c.GetActivities(); return a }
+
+	orig := activityName(read(), activityID)
+	if orig == "" {
+		t.Skipf("activity %s not found", activityID)
+	}
+	const tmp = "PoC Test Name"
+	t.Logf("renaming activity %s: %q -> %q", activityID, orig, tmp)
+
+	if err := c.UpdateActivity(activityID, ActivityEdit{"Name": tmp}); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if got := activityName(read(), activityID); got != tmp {
+		t.Fatalf("rename did NOT persist: %q, want %q", got, tmp)
+	}
+	t.Logf("OK: rename persisted (verified via re-read)")
+
+	if err := c.UpdateActivity(activityID, ActivityEdit{"Name": orig}); err != nil {
+		t.Fatalf("revert: %v", err)
+	}
+	if got := activityName(read(), activityID); got != orig {
+		t.Fatalf("revert FAILED: %q, want %q (restore from backup!)", got, orig)
+	}
+	t.Logf("OK: reverted to %q — restored", orig)
+}
