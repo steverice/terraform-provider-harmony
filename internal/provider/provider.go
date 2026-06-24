@@ -104,6 +104,7 @@ func (p *harmonyProvider) Configure(ctx context.Context, req provider.ConfigureR
 		RemoteID:    pick(cfg.RemoteID, "HARMONY_REMOTE_ID"),
 		HubIP:       pick(cfg.HubIP, "HARMONY_HUB_IP"),
 		BaseURL:     pick(cfg.BaseURL, "HARMONY_BASE_URL"),
+		Locale:      os.Getenv("HARMONY_LOCALE"), // localeId for StartCompileWithLocale; defaults to en-US
 		AllowLive:   allowLive,
 		AllowWrites: allowWrites,
 	})

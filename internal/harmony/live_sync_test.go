@@ -29,6 +29,19 @@ func TestLiveSyncProbe(t *testing.T) {
 	}
 	t.Logf("remote=%s", rid)
 
+	// Reset path: clear a sync-required flag we set during a push probe, to leave the hub as found
+	// (valid only because the cloud config is unchanged, so cloud == hub == in sync).
+	if os.Getenv("HARMONY_RESET_SYNCFLAG") == "1" {
+		t.Log("SetRemoteSyncRequired(false) — restoring the clean (in-sync) flag state…")
+		if e := c.setRemoteSyncRequired(false); e != nil {
+			t.Fatalf("reset: %v", e)
+		}
+		req, _ := c.IsRemoteSyncRequired()
+		chg, _ := c.remoteIDBoolOp(EndpointCompileManager, ActionIsUserConfigChanged, "IsUserConfigChanged")
+		t.Logf("after reset: IsRemoteSyncRequired=%v IsUserConfigChanged=%v", req, chg)
+		return
+	}
+
 	// --- read-only status (safe) ---
 	changed, err := c.remoteIDBoolOp(EndpointCompileManager, ActionIsUserConfigChanged, "IsUserConfigChanged")
 	if err != nil {
@@ -46,45 +59,66 @@ func TestLiveSyncProbe(t *testing.T) {
 	if err != nil {
 		t.Errorf("GetSyncStatus: %v", err)
 	} else {
-		t.Logf("GetSyncStatus (current) = %q  [recognized complete=%v failed=%v]", status, isSyncComplete(status), isSyncFailed(status))
+		t.Logf("GetSyncStatus (current) = %q  [diagnostic only — not the completion signal]", status)
 	}
 
 	if os.Getenv("HARMONY_DO_SYNC") != "1" {
-		t.Log("read-only probe done; set HARMONY_DO_SYNC=1 to run the actual compile + physical push")
+		t.Log("read-only probe done; HARMONY_DO_SYNC=1 = server-side compile (safe), HARMONY_DO_PUSH=1 = also push to the hub")
 		return
 	}
 
-	// --- controlled compile + push to the physical hub (gated, deliberate, logged) ---
-	// Runs the write ops one at a time with logging, then polls GetSyncStatus a bounded number of
-	// times printing each token (so the real status progression/vocabulary is visible), instead of
-	// the blind 60s StartCompileAndSync poll. RegisterSuccessfulSync is only sent on a real complete.
-	if changed {
-		locale := os.Getenv("HARMONY_LOCALE")
-		if locale == "" {
-			locale = "en-US" // the household's RemoteLanguage/DefaultLanguage
-		}
-		t.Logf("StartCompileWithLocale(localeId=%q)…", locale)
-		if _, e := c.soapCall(EndpointCompileManager, ActionStartCompileLocale, buildStartCompileWithLocaleRequest(rid, locale)); e != nil {
-			t.Logf("StartCompileWithLocale faulted: %v", e)
-			t.Skip("compile not completed; halting before the push (and the physical hub must be online to pull anyway)")
-		}
-		t.Log("StartCompileWithLocale OK (server-side compile)")
+	// --- compile step (SERVER-SIDE ONLY; does NOT push to the physical hub) ---
+	// StartCompile produces a compiled artifact in the cloud; the hub only pulls it once
+	// SetRemoteSyncRequired flags it (the push step below). Forced regardless of IsUserConfigChanged
+	// so we can validate the op even on a clean config.
+	locale := os.Getenv("HARMONY_LOCALE")
+	if locale == "" {
+		locale = "en-US" // the household's RemoteLanguage/DefaultLanguage
 	}
+	t.Logf("StartCompileWithLocale(localeId=%q)…", locale)
+	if _, e := c.soapCall(EndpointCompileManager, ActionStartCompileLocale, buildStartCompileWithLocaleRequest(rid, locale)); e != nil {
+		t.Logf("StartCompileWithLocale faulted: %v", e)
+		t.Skip("compile not completed; halting")
+	}
+	t.Log("StartCompileWithLocale OK (server-side compile; the hub has NOT been pushed to)")
+	if req2, e := c.IsRemoteSyncRequired(); e == nil {
+		t.Logf("after compile: IsRemoteSyncRequired = %v", req2)
+	}
+	if s, e := c.getSyncStatus(); e == nil {
+		t.Logf("after compile: GetSyncStatus = %q", s)
+	}
+
+	if os.Getenv("HARMONY_DO_PUSH") != "1" {
+		t.Log("compile done; HOLDING the physical push (set HARMONY_DO_PUSH=1 to SetRemoteSyncRequired + poll + RegisterSuccessfulSync)")
+		return
+	}
+
+	// --- push step (flags the hub to pull + waits for it; this changes the PHYSICAL hub) ---
 	t.Log("SetRemoteSyncRequired(true)…")
 	if e := c.setRemoteSyncRequired(true); e != nil {
 		t.Fatalf("SetRemoteSyncRequired: %v", e)
 	}
 	t.Log("SetRemoteSyncRequired OK — hub flagged to pull on next check-in")
 
-	for i := 0; i < 6; i++ {
-		s, e := c.getSyncStatus()
+	var done bool
+	for i := 0; i < 20; i++ {
+		req, e := c.IsRemoteSyncRequired()
 		if e != nil {
-			t.Fatalf("GetSyncStatus poll %d: %v", i, e)
+			t.Fatalf("IsRemoteSyncRequired poll %d: %v", i, e)
 		}
-		t.Logf("poll %d: GetSyncStatus = %q (complete=%v failed=%v)", i, s, isSyncComplete(s), isSyncFailed(s))
-		if isSyncComplete(s) || isSyncFailed(s) {
+		s, _ := c.getSyncStatus()
+		t.Logf("poll %d: IsRemoteSyncRequired=%v  GetSyncStatus=%q", i, req, s)
+		if !req { // hub pulled the compiled config — the real completion signal
+			done = true
 			break
 		}
 		time.Sleep(3 * time.Second)
+	}
+	if done {
+		if e := c.registerSuccessfulSync(); e != nil {
+			t.Logf("RegisterSuccessfulSync: %v", e)
+		} else {
+			t.Log("RegisterSuccessfulSync OK")
+		}
 	}
 }

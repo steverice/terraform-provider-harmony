@@ -35,6 +35,7 @@ func syncResult(w http.ResponseWriter, op, value string) {
 // NO physical hub. This is the sync coverage we can't get live until a real hub is available.
 func TestAccSyncResource(t *testing.T) {
 	var actions []string
+	syncReq := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		action := strings.Trim(r.Header.Get("SOAPAction"), `"`)
 		actions = append(actions, action)
@@ -44,14 +45,19 @@ func TestAccSyncResource(t *testing.T) {
 			io.WriteString(w, minimalHouseholdXML)
 		case harmony.ActionIsUserConfigChanged:
 			syncResult(w, "IsUserConfigChanged", "true")
-		case harmony.ActionStartCompile:
-			syncResult(w, "StartCompile", "ok")
+		case harmony.ActionStartCompileLocale:
+			syncResult(w, "StartCompileWithLocale", "ok")
 		case harmony.ActionIsRemoteSyncRequired:
-			syncResult(w, "IsRemoteSyncRequired", "true")
+			// Two guards see "required" (the resource's own + StartCompileAndSync's); the poll then
+			// sees the hub has pulled the compile (sync complete).
+			syncReq++
+			v := "false"
+			if syncReq <= 2 {
+				v = "true"
+			}
+			syncResult(w, "IsRemoteSyncRequired", v)
 		case harmony.ActionSetRemoteSyncRequired:
 			syncResult(w, "SetRemoteSyncRequired", "true")
-		case harmony.ActionGetSyncStatus:
-			syncResult(w, "GetSyncStatus", harmony.SyncStatusComplete)
 		case harmony.ActionRegisterSuccessSync:
 			syncResult(w, "RegisterSuccessfulSync", "true")
 		default:
@@ -78,7 +84,7 @@ func TestAccSyncResource(t *testing.T) {
 	})
 
 	// The compile+push orchestration must have actually run (guard saw sync required → compile → push).
-	for _, want := range []string{harmony.ActionStartCompile, harmony.ActionSetRemoteSyncRequired, harmony.ActionGetSyncStatus, harmony.ActionRegisterSuccessSync} {
+	for _, want := range []string{harmony.ActionStartCompileLocale, harmony.ActionSetRemoteSyncRequired, harmony.ActionRegisterSuccessSync} {
 		found := false
 		for _, a := range actions {
 			if a == want {

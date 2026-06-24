@@ -2,47 +2,30 @@ package harmony
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
-// defaultSyncPollInterval paces GetSyncStatus polling while the hub pulls a compiled config.
-const defaultSyncPollInterval = 2 * time.Second
+// defaultSyncPollInterval paces IsRemoteSyncRequired polling while the hub pulls a compiled config.
+const defaultSyncPollInterval = 3 * time.Second
 
-// syncPollMaxAttempts bounds the wait for the hub to report a completed pull before giving up.
-const syncPollMaxAttempts = 30
+// syncPollMaxAttempts bounds the wait for the hub to pull the compiled config. The hub pulls on its
+// own check-in cadence (observed >60s against a live hub), so the budget is generous (~3min default).
+const syncPollMaxAttempts = 60
 
-// Sync status markers. GetSyncStatus returns a status token; the exact vocabulary is one of
-// the byte-level unknowns (design spec §7) — these are best-derived and MUST be validated
-// against the live service at PoC time. They are matched case-insensitively so the loop
-// mechanics hold regardless of the precise casing the service uses.
-const SyncStatusComplete = "Synced"
-
-var (
-	syncCompleteMarkers = []string{SyncStatusComplete, "Sync_Complete", "Completed"}
-	syncFailedMarkers   = []string{"Failed", "Sync_Failed", "Error"}
-)
-
-func matchesAny(status string, markers []string) bool {
-	for _, m := range markers {
-		if strings.EqualFold(status, m) {
-			return true
-		}
-	}
-	return false
-}
-
-func isSyncComplete(status string) bool { return matchesAny(status, syncCompleteMarkers) }
-func isSyncFailed(status string) bool   { return matchesAny(status, syncFailedMarkers) }
+// defaultLocale is the localeId for StartCompileWithLocale (validated live: "en-US").
+const defaultLocale = "en-US"
 
 // StartCompileAndSync compiles the cloud-side config and pushes it to the hub, following the
-// official client's sequence and guarding each non-idempotent step on a server-side flag:
+// official client's sequence (op shapes + completion signal validated live against the Dover hub):
 //
-//	IsUserConfigChanged → (StartCompile) → IsRemoteSyncRequired →
-//	  SetRemoteSyncRequired(true) → poll GetSyncStatus → RegisterSuccessfulSync
+//	IsUserConfigChanged → (StartCompileWithLocale) → IsRemoteSyncRequired →
+//	  SetRemoteSyncRequired(true) → poll IsRemoteSyncRequired==false → RegisterSuccessfulSync
 //
-// A clean config (nothing changed, no sync required) issues no writes. It is a write op:
-// requireWrites gates it up front (ErrWritesGated) before any network call.
+// Notes from live validation: the bare StartCompile(remoteId) overload faults 1000, so the
+// locale-aware StartCompileWithLocale is used; and GetSyncStatus stays "Unknown" throughout, so the
+// completion signal is IsRemoteSyncRequired flipping back to false once the hub pulls the compile.
+// A clean config (nothing changed, no sync required) issues no writes. requireWrites gates it up
+// front (ErrWritesGated) before any network call.
 func (c *Client) StartCompileAndSync() error {
 	if err := c.requireWrites(); err != nil {
 		return err
@@ -52,7 +35,7 @@ func (c *Client) StartCompileAndSync() error {
 		return err
 	}
 	if changed {
-		if err := c.fireRemoteIDOp(EndpointCompileManager, ActionStartCompile, "StartCompile"); err != nil {
+		if err := c.startCompileWithLocale(); err != nil {
 			return fmt.Errorf("start compile: %w", err)
 		}
 	}
@@ -68,13 +51,23 @@ func (c *Client) StartCompileAndSync() error {
 	if err := c.setRemoteSyncRequired(true); err != nil {
 		return fmt.Errorf("set remote sync required: %w", err)
 	}
-	if err := c.pollSyncStatus(); err != nil {
+	if err := c.pollUntilSynced(); err != nil {
 		return err
 	}
 	if err := c.registerSuccessfulSync(); err != nil {
 		return fmt.Errorf("register successful sync: %w", err)
 	}
 	return nil
+}
+
+// startCompileWithLocale compiles the cloud config server-side via the locale-aware op.
+func (c *Client) startCompileWithLocale() error {
+	rid, err := c.remoteID()
+	if err != nil {
+		return err
+	}
+	_, err = c.soapCall(EndpointCompileManager, ActionStartCompileLocale, buildStartCompileWithLocaleRequest(rid, c.cfg.Locale))
+	return err
 }
 
 // registerSuccessfulSync records the completed sync. Unlike the other ops it takes the account
@@ -119,7 +112,9 @@ func (c *Client) setRemoteSyncRequired(required bool) error {
 	return err
 }
 
-// getSyncStatus reads the hub's current sync status token.
+// getSyncStatus reads the hub's current sync status token. NOTE: against a live hub this stays
+// "Unknown" before/during/after a sync, so it is NOT used as the completion signal (see
+// pollUntilSynced); kept for diagnostics.
 func (c *Client) getSyncStatus() (string, error) {
 	rid, err := c.remoteID()
 	if err != nil {
@@ -136,22 +131,20 @@ func (c *Client) getSyncStatus() (string, error) {
 	return extractResult(resp)
 }
 
-// pollSyncStatus polls GetSyncStatus until the hub reports the pull complete (success),
-// reports a failure, or the attempt budget is exhausted. Sync is server-paced and
-// eventually-consistent (design spec §5/§7); the hub must be online to pull.
-func (c *Client) pollSyncStatus() error {
+// pollUntilSynced waits for the hub to pull the compiled config, signalled by IsRemoteSyncRequired
+// flipping back to false (validated live against the Dover hub — GetSyncStatus is unreliable). The
+// hub pulls on its own check-in cadence, so the budget is generous; a timeout is returned if the
+// hub never reports the pull (e.g., it is offline).
+func (c *Client) pollUntilSynced() error {
 	for attempt := 0; attempt < syncPollMaxAttempts; attempt++ {
-		status, err := c.getSyncStatus()
+		required, err := c.IsRemoteSyncRequired()
 		if err != nil {
 			return err
 		}
-		switch {
-		case isSyncComplete(status):
-			return nil
-		case isSyncFailed(status):
-			return fmt.Errorf("harmony: hub reported sync failure (status %q)", status)
+		if !required {
+			return nil // the hub pulled the compiled config; cloud and hub are in sync
 		}
 		time.Sleep(c.cfg.SyncPollInterval)
 	}
-	return fmt.Errorf("harmony: hub sync did not complete within %d polls", syncPollMaxAttempts)
+	return fmt.Errorf("harmony: hub did not pull the compiled config within %d polls (is it online?)", syncPollMaxAttempts)
 }

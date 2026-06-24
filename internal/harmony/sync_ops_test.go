@@ -84,7 +84,7 @@ func TestIsRemoteSyncRequiredFalse(t *testing.T) {
 // ordered set of operations and that GetSyncStatus is polled until it reports complete.
 func TestStartCompileAndSync(t *testing.T) {
 	var actions []string
-	syncCalls := 0
+	syncReqCalls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		action := strings.Trim(r.Header.Get("SOAPAction"), `"`)
 		actions = append(actions, action)
@@ -92,19 +92,18 @@ func TestStartCompileAndSync(t *testing.T) {
 		switch action {
 		case ActionIsUserConfigChanged:
 			soapResultResponse(w, "IsUserConfigChanged", "true")
-		case ActionStartCompile:
-			soapResultResponse(w, "StartCompile", "ok")
+		case ActionStartCompileLocale:
+			soapResultResponse(w, "StartCompileWithLocale", "ok")
 		case ActionIsRemoteSyncRequired:
-			soapResultResponse(w, "IsRemoteSyncRequired", "true")
+			// guard + first poll see "required"; the hub then pulls -> false (sync complete).
+			syncReqCalls++
+			v := "false"
+			if syncReqCalls <= 2 {
+				v = "true"
+			}
+			soapResultResponse(w, "IsRemoteSyncRequired", v)
 		case ActionSetRemoteSyncRequired:
 			soapResultResponse(w, "SetRemoteSyncRequired", "true")
-		case ActionGetSyncStatus:
-			syncCalls++
-			if syncCalls < 2 {
-				soapResultResponse(w, "GetSyncStatus", "InProgress")
-			} else {
-				soapResultResponse(w, "GetSyncStatus", SyncStatusComplete)
-			}
 		case ActionGetMyHousehold:
 			io.WriteString(w, sampleHouseholdXML) // registerSuccessfulSync needs the accountId
 		case ActionRegisterSuccessSync:
@@ -121,15 +120,15 @@ func TestStartCompileAndSync(t *testing.T) {
 	}
 
 	want := []string{
-		ActionIsUserConfigChanged, ActionStartCompile, ActionIsRemoteSyncRequired,
-		ActionSetRemoteSyncRequired, ActionGetSyncStatus, ActionGetSyncStatus,
+		ActionIsUserConfigChanged, ActionStartCompileLocale, ActionIsRemoteSyncRequired,
+		ActionSetRemoteSyncRequired, ActionIsRemoteSyncRequired, ActionIsRemoteSyncRequired,
 		ActionGetMyHousehold, ActionRegisterSuccessSync,
 	}
 	if strings.Join(actions, "\n") != strings.Join(want, "\n") {
 		t.Errorf("call sequence mismatch:\n got: %v\nwant: %v", actions, want)
 	}
-	if syncCalls != 2 {
-		t.Errorf("GetSyncStatus polled %d times, want 2 (poll until complete)", syncCalls)
+	if syncReqCalls != 3 {
+		t.Errorf("IsRemoteSyncRequired called %d times, want 3 (guard + poll until false)", syncReqCalls)
 	}
 }
 

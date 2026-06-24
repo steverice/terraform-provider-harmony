@@ -39,9 +39,12 @@ type Config struct {
 	// AllowWrites additionally enables the mutating ops (Save*, compile/sync). Requires
 	// AllowLive too; without it the writes refuse with ErrWritesGated before any network call.
 	AllowWrites bool
-	// SyncPollInterval is the delay between GetSyncStatus polls while waiting for the hub to
-	// pull a compiled config. Defaults to defaultSyncPollInterval if zero.
+	// SyncPollInterval is the delay between IsRemoteSyncRequired polls while waiting for the hub
+	// to pull a compiled config. Defaults to defaultSyncPollInterval if zero.
 	SyncPollInterval time.Duration
+	// Locale is the localeId passed to StartCompileWithLocale (the bare StartCompile overload
+	// faults; the client uses the locale-aware one). Defaults to defaultLocale ("en-US") if empty.
+	Locale string
 }
 
 // Client talks to the MyHarmony authoring services.
@@ -69,6 +72,9 @@ func NewClient(cfg Config) *Client {
 	}
 	if cfg.SyncPollInterval == 0 {
 		cfg.SyncPollInterval = defaultSyncPollInterval
+	}
+	if cfg.Locale == "" {
+		cfg.Locale = defaultLocale
 	}
 	jar, _ := cookiejar.New(nil)
 	return &Client{cfg: cfg, http: &http.Client{Jar: jar}}
