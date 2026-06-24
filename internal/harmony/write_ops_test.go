@@ -2,6 +2,9 @@ package harmony
 
 import (
 	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -90,5 +93,59 @@ func TestEditCommandInMapEscapes(t *testing.T) {
 	}
 	if !strings.Contains(string(out), `<a:CommandName>A&amp;B&lt;C</a:CommandName>`) {
 		t.Errorf("new command not XML-escaped:\n%s", out)
+	}
+}
+
+// TestUpdateButtonCommands drives the full write composition against an httptest router:
+// bootstrap (GetMyHousehold) -> read (GetButtonMaps) -> persist (SaveButtonMaps). It asserts the
+// edited command and the filled surface id land in the SaveButtonMaps body.
+func TestUpdateButtonCommands(t *testing.T) {
+	dc := `http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.Common.Contracts.Data`
+	maps2001 := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
+		`<GetButtonMapsResponse xmlns="http://tempuri.org/"><GetButtonMapsResult xmlns:a="urn:ubm" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">` +
+		`<a:AbstractButtonMap i:type="a:DeviceButtonMap"><a:ButtonMapIdentifier>device_2001</a:ButtonMapIdentifier>` +
+		`<a:ButtonMapSurfaceId i:nil="true" xmlns:b="` + dc + `"/>` +
+		`<a:Buttons><a:AbstractRemoteButton><a:ButtonAction i:type="a:ButtonCommandAction"><a:CommandName>PowerOff</a:CommandName></a:ButtonAction><a:ButtonKey>Power</a:ButtonKey></a:AbstractRemoteButton></a:Buttons>` +
+		`<a:SurfaceId i:nil="true" xmlns:b="` + dc + `"/>` +
+		`<a:DeviceId xmlns:b="` + dc + `"><b:Value>2001</b:Value></a:DeviceId>` +
+		`</a:AbstractButtonMap></GetButtonMapsResult></GetButtonMapsResponse></s:Body></s:Envelope>`
+
+	var savedAction, savedBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.Trim(r.Header.Get("SOAPAction"), `"`)
+		switch action {
+		case ActionGetMyHousehold:
+			io.WriteString(w, sampleHouseholdXML) // account 111 / surface 333 / devices 2001,2002
+		case ActionGetButtonMaps:
+			io.WriteString(w, maps2001)
+		case ActionSaveButtonMaps:
+			b, _ := io.ReadAll(r.Body)
+			savedAction, savedBody = action, string(b)
+			io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><SaveButtonMapsResponse xmlns="http://tempuri.org/"/></s:Body></s:Envelope>`)
+		default:
+			t.Errorf("unexpected SOAPAction %q", action)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true})
+	if err := c.UpdateButtonCommands("2001", []ButtonEdit{{ButtonKey: "Power", Command: "PowerToggle"}}); err != nil {
+		t.Fatalf("UpdateButtonCommands: %v", err)
+	}
+	if savedAction != ActionSaveButtonMaps {
+		t.Fatalf("SaveButtonMaps was not called (got action %q)", savedAction)
+	}
+	if !strings.Contains(savedBody, "<a:CommandName>PowerToggle</a:CommandName>") {
+		t.Errorf("save body missing the edited command:\n%s", savedBody)
+	}
+	if strings.Contains(savedBody, "PowerOff") {
+		t.Errorf("save body still has the old command PowerOff")
+	}
+	// surface id 333 (from the household) filled into the previously-nil surface wrappers.
+	if !strings.Contains(savedBody, "<b:Value i:type=\"d:long\" xmlns:d=\"http://www.w3.org/2001/XMLSchema\">333</b:Value>") {
+		t.Errorf("save body missing the filled surface id 333:\n%s", savedBody)
+	}
+	if strings.Contains(savedBody, `i:nil="true"`) {
+		t.Errorf("save body still has a nil surface wrapper")
 	}
 }

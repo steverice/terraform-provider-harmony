@@ -113,13 +113,12 @@ func (r *buttonMapResource) Create(ctx context.Context, req resource.CreateReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.SaveButtonMaps(toButtonMaps(plan)); err != nil {
-		resp.Diagnostics.AddError("SaveButtonMaps failed", err.Error())
+	if err := r.writeButtons(plan); err != nil {
+		resp.Diagnostics.AddError("button map write failed", err.Error())
 		return
 	}
-	if plan.ID.IsUnknown() || plan.ID.IsNull() {
-		plan.ID = types.StringValue("pending") // real id assigned from the saved map once CRUD is wired
-	}
+	// A saved device map is keyed by the device id (its ButtonMapIdentifier goes nil).
+	plan.ID = types.StringValue("device_" + plan.DeviceID.ValueString())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -151,8 +150,8 @@ func (r *buttonMapResource) Update(ctx context.Context, req resource.UpdateReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.SaveButtonMaps(toButtonMaps(plan)); err != nil {
-		resp.Diagnostics.AddError("SaveButtonMaps failed", err.Error())
+	if err := r.writeButtons(plan); err != nil {
+		resp.Diagnostics.AddError("button map write failed", err.Error())
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -166,22 +165,17 @@ func (r *buttonMapResource) ImportState(ctx context.Context, req resource.Import
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-func toButtonMaps(m buttonMapModel) []harmony.ButtonMap {
-	bm := harmony.ButtonMap{
-		ActivityID: m.ActivityID.ValueString(),
-		DeviceID:   m.DeviceID.ValueString(),
-		SurfaceID:  m.SurfaceID.ValueString(),
+// writeButtons persists the managed button commands via the full-fidelity raw round-trip
+// (UpdateButtonCommands), not the lossy DTO. v1 supports device button maps (keyed by device_id)
+// and the command binding; cross-device retarget (the per-button `device` field) is a follow-on.
+func (r *buttonMapResource) writeButtons(m buttonMapModel) error {
+	deviceID := m.DeviceID.ValueString()
+	if deviceID == "" {
+		return fmt.Errorf("write requires device_id (activity button-map writes are not yet supported)")
 	}
+	edits := make([]harmony.ButtonEdit, 0, len(m.Buttons))
 	for _, b := range m.Buttons {
-		bm.Buttons = append(bm.Buttons, harmony.RemoteButton{
-			Group: b.Group.ValueString(),
-			Name:  b.Name.ValueString(),
-			Action: harmony.ButtonAction{
-				Type:     "ButtonCommandAction",
-				DeviceID: b.Device.ValueString(),
-				Command:  b.Command.ValueString(),
-			},
-		})
+		edits = append(edits, harmony.ButtonEdit{ButtonKey: b.Name.ValueString(), Command: b.Command.ValueString()})
 	}
-	return []harmony.ButtonMap{bm}
+	return r.client.UpdateButtonCommands(deviceID, edits)
 }

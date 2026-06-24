@@ -136,6 +136,42 @@ func extractButtonMap(raw []byte, deviceID string) (inner []byte, itype string, 
 	return raw[foundStart:foundEnd], foundItype, nil
 }
 
+// ButtonEdit is one button-command change to apply to a device's map.
+type ButtonEdit struct {
+	ButtonKey string
+	Command   string
+}
+
+// UpdateButtonCommands applies command changes to a device's button map via the full-fidelity
+// raw round-trip: fetch the raw GetButtonMaps, splice each edited button's CommandName in place
+// (preserving every other field), fill the surface ids, and persist with SaveButtonMaps. This is
+// the safe production write path — it never reconstructs the lossy DTO. Gated by requireWrites.
+func (c *Client) UpdateButtonCommands(deviceID string, edits []ButtonEdit) error {
+	if err := c.requireWrites(); err != nil {
+		return err
+	}
+	raw, err := c.getButtonMapsRaw()
+	if err != nil {
+		return err
+	}
+	inner, itype, err := extractButtonMap(raw, deviceID)
+	if err != nil {
+		return err
+	}
+	for _, e := range edits {
+		if inner, err = editCommandInMap(inner, e.ButtonKey, e.Command); err != nil {
+			return err
+		}
+	}
+	h, err := c.household()
+	if err != nil {
+		return err
+	}
+	body := buildSaveButtonMapsRequest(setSurfaceIDs(inner, h.SurfaceID), itype)
+	_, err = c.soapCall(EndpointButtonMapping, ActionSaveButtonMaps, body)
+	return err
+}
+
 // setSurfaceIDs fills a device map's nil <ButtonMapSurfaceId>/<SurfaceId> Id-wrappers with the
 // surface id, as an Id{IsPersisted,Value} matching the populated RemoteId/DeviceId form. The read
 // returns these i:nil on a device map; SaveButtonMaps rejects that (fault 2001) — congruity sets
