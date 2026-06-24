@@ -3,6 +3,7 @@ package harmony
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"testing"
 )
 
@@ -324,6 +325,60 @@ func activityName(acts []Activity, id string) string {
 		}
 	}
 	return ""
+}
+
+func activityOrder(acts []Activity, id string) (int, bool) {
+	for _, a := range acts {
+		if a.ID == id {
+			return a.Order, true
+		}
+	}
+	return 0, false
+}
+
+// TestLiveActivityOrderWrite validates the ActivityOrder write path (SaveActivities) on a
+// PLAYGROUND hub: bump an activity's order, confirm it persisted, revert. Skipped unless
+// HARMONY_ALLOW_WRITES=1. (Name was already validated; this closes the order gap.)
+func TestLiveActivityOrderWrite(t *testing.T) {
+	if os.Getenv("HARMONY_ALLOW_WRITES") != "1" {
+		t.Skip("set HARMONY_ALLOW_WRITES=1 (+ creds, HARMONY_REMOTE_ID=playground) to run the order write")
+	}
+	email, pw := os.Getenv("HARMONY_EMAIL"), os.Getenv("HARMONY_PASSWORD")
+	if email == "" || pw == "" {
+		t.Fatal("creds required")
+	}
+	activityID := os.Getenv("HARMONY_POC_ACTIVITY")
+	if activityID == "" {
+		activityID = "30279416"
+	}
+	c := NewClient(Config{Email: email, Password: pw, RemoteID: os.Getenv("HARMONY_REMOTE_ID"), AllowLive: true, AllowWrites: true})
+	if err := c.Login(); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	read := func() []Activity { a, _ := c.GetActivities(); return a }
+
+	orig, ok := activityOrder(read(), activityID)
+	if !ok {
+		t.Skipf("activity %s not found", activityID)
+	}
+	bumped := orig + 50
+	t.Logf("activity %s order %d -> %d", activityID, orig, bumped)
+
+	if err := c.UpdateActivity(activityID, ActivityEdit{"ActivityOrder": strconv.Itoa(bumped)}); err != nil {
+		t.Fatalf("order write: %v", err)
+	}
+	if got, _ := activityOrder(read(), activityID); got != bumped {
+		t.Fatalf("order did NOT persist: %d, want %d", got, bumped)
+	}
+	t.Logf("order write persisted (verified via re-read)")
+
+	if err := c.UpdateActivity(activityID, ActivityEdit{"ActivityOrder": strconv.Itoa(orig)}); err != nil {
+		t.Fatalf("revert: %v", err)
+	}
+	if got, _ := activityOrder(read(), activityID); got != orig {
+		t.Fatalf("revert FAILED: %d, want %d (restore from backup!)", got, orig)
+	}
+	t.Logf("✅ order reverted to %d — restored", orig)
 }
 
 // TestLiveActivityWritePoC validates the activity write (SaveActivities) on a PLAYGROUND hub:
