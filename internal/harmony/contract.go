@@ -40,6 +40,11 @@ const (
 	ActionGetButtonMaps              = TempuriNS + "IUserButtonMappingManager/GetButtonMaps"
 	ActionSaveButtonMaps             = TempuriNS + "IUserButtonMappingManager/SaveButtonMaps"
 	ActionUpdateDeviceModeButtonMaps = TempuriNS + "IUserButtonMappingManager/UpdateDeviceModeButtonMaps"
+	// RestoreToDefaultButtonMaps(buttonMapIds) restores user button-map overrides to system default
+	// — the op the MyHarmony UI's "Restore Default" invokes (recovered from the decompiled client;
+	// the congruity WSDL subset omits it). The wider recovered op family (DeleteButtonMaps,
+	// device-mode reset/delete, CreateButtonMaps) is documented in ~/code/harmony-decompiled/FINDINGS.md.
+	ActionRestoreToDefaultButtonMaps = TempuriNS + "IUserButtonMappingManager/RestoreToDefaultButtonMaps"
 	ActionGetMyHousehold             = TempuriNS + "IAccountManager/GetMyHousehold"           // bootstrap: accountId/remoteId/skinId
 	ActionSimpleGetActivities        = TempuriNS + "IUserAccountDirector/SimpleGetActivities" // account-scoped activities read
 	ActionGetActivities              = TempuriNS + "IActivityManager/GetActivities"

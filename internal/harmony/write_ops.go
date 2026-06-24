@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // editButtonCommand performs a byte-precise, fidelity-preserving edit of a button's command in a
@@ -295,6 +296,33 @@ func (c *Client) UpdateButtonCommands(deviceID string, edits []ButtonEdit) error
 	body := buildSaveButtonMapsRequest(setSurfaceIDs(inner, h.SurfaceID), itype)
 	_, err = c.soapCall(EndpointButtonMapping, ActionSaveButtonMaps, body)
 	return err
+}
+
+// RestoreButtonMapsToDefault restores the given user button-map overrides to their system default
+// — the op the MyHarmony UI's "Restore Default" invokes (RestoreToDefaultButtonMaps with the maps'
+// ButtonMapIds), recovered from the decompiled client. Each id is the persisted ButtonMapId of a
+// user override (from ButtonMap.ButtonMapID, not the ButtonMapIdentifier). Gated by requireWrites.
+func (c *Client) RestoreButtonMapsToDefault(buttonMapIDs []string) error {
+	if err := c.requireWrites(); err != nil {
+		return err
+	}
+	_, err := c.soapCall(EndpointButtonMapping, ActionRestoreToDefaultButtonMaps, buildRestoreToDefaultButtonMapsRequest(buttonMapIDs))
+	return err
+}
+
+// buildRestoreToDefaultButtonMapsRequest builds RestoreToDefaultButtonMaps(buttonMapIds), an
+// ObservableCollection<AbstractId>: each item is an AbstractId discriminated (i:type) as the
+// concrete ButtonMapId — the same polymorphic-id shape GetButtonMaps uses for deviceIds.
+func buildRestoreToDefaultButtonMapsRequest(buttonMapIDs []string) string {
+	var items strings.Builder
+	for _, id := range buttonMapIDs {
+		items.WriteString(fmt.Sprintf(
+			`<AbstractId xmlns="%s" i:type="x:ButtonMapId"><IsPersisted>true</IsPersisted><Value i:type="d:long">%s</Value></AbstractId>`,
+			DCCommon, escapeXML(id)))
+	}
+	return fmt.Sprintf(`<RestoreToDefaultButtonMaps xmlns="%s" xmlns:i="%s" xmlns:d="%s" xmlns:x="%s">`+
+		`<buttonMapIds>%s</buttonMapIds></RestoreToDefaultButtonMaps>`,
+		TempuriNS, xsiNS, xsdNS, DCCommon, items.String())
 }
 
 // setSurfaceIDs fills a device map's nil <ButtonMapSurfaceId>/<SurfaceId> Id-wrappers with the

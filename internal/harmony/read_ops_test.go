@@ -69,6 +69,36 @@ func TestParseButtonMaps(t *testing.T) {
 	}
 }
 
+// TestParseButtonMapsUserOverride asserts the persisted ButtonMapId of a user override is captured
+// (distinct from ButtonMapIdentifier, which goes nil on a saved override). The Delete path needs it
+// to restore the map to default.
+func TestParseButtonMapsUserOverride(t *testing.T) {
+	c := `http://schemas.datacontract.org/2004/07/Logitech.Harmony.Services.Common.Contracts.Data`
+	resp := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
+		`<GetButtonMapsResponse xmlns="http://tempuri.org/">` +
+		`<GetButtonMapsResult xmlns:a="` + DCUserButtonMapping + `" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">` +
+		`<a:AbstractButtonMap i:type="a:DeviceButtonMap">` +
+		`<a:ButtonMapId xmlns:b="` + c + `"><b:IsPersisted>true</b:IsPersisted><b:Value>52907867</b:Value></a:ButtonMapId>` +
+		`<a:ButtonMapIdentifier i:nil="true"/>` +
+		`<a:DeviceId xmlns:b="` + c + `"><b:Value>46091044</b:Value></a:DeviceId>` +
+		`</a:AbstractButtonMap>` +
+		`</GetButtonMapsResult></GetButtonMapsResponse></s:Body></s:Envelope>`
+
+	maps, err := parseButtonMaps([]byte(resp))
+	if err != nil {
+		t.Fatalf("parseButtonMaps: %v", err)
+	}
+	if len(maps) != 1 {
+		t.Fatalf("got %d maps, want 1", len(maps))
+	}
+	if maps[0].ButtonMapID != "52907867" {
+		t.Errorf("ButtonMapID = %q, want 52907867", maps[0].ButtonMapID)
+	}
+	if maps[0].ID != "" {
+		t.Errorf("ButtonMapIdentifier should be empty on an override, got %q", maps[0].ID)
+	}
+}
+
 // TestParseDevices drives the parser off a sanitized GetDevices response (real structure
 // validated live, synthetic ids): the Id{Value} wrapper + Manufacturer/Model.
 func TestParseDevices(t *testing.T) {

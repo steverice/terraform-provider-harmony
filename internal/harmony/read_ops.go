@@ -111,13 +111,15 @@ func stripNSPrefix(s string) string {
 func parseButtonMaps(body []byte) ([]ButtonMap, error) {
 	var env struct {
 		Maps []struct {
-			// ButtonMapId / SurfaceId are empty on a DeviceButtonMap; ButtonMapIdentifier
-			// (e.g. "device_46091040") is the stable id.
-			Identifier string    `xml:"ButtonMapIdentifier"`
-			SurfaceID  string    `xml:"SurfaceId"`
-			DeviceID   idWrapper `xml:"DeviceId"`
-			ActivityID idWrapper `xml:"ActivityId"` // present on ActivityButtonMap only
-			Buttons    struct {
+			// On a default device map: ButtonMapId nil, ButtonMapIdentifier="device_NNN". A saved
+			// user override is the inverse — ButtonMapId persisted, ButtonMapIdentifier nil. The
+			// override's ButtonMapId is what RestoreToDefaultButtonMaps keys on.
+			Identifier  string    `xml:"ButtonMapIdentifier"`
+			ButtonMapID idWrapper `xml:"ButtonMapId"`
+			SurfaceID   string    `xml:"SurfaceId"`
+			DeviceID    idWrapper `xml:"DeviceId"`
+			ActivityID  idWrapper `xml:"ActivityId"` // present on ActivityButtonMap only
+			Buttons     struct {
 				Button []struct {
 					Group  string `xml:"FunctionGroupType"`
 					Key    string `xml:"ButtonKey"`
@@ -135,7 +137,7 @@ func parseButtonMaps(body []byte) ([]ButtonMap, error) {
 	}
 	out := make([]ButtonMap, len(env.Maps))
 	for i, m := range env.Maps {
-		bm := ButtonMap{ID: m.Identifier, ActivityID: m.ActivityID.Value, DeviceID: m.DeviceID.Value, SurfaceID: m.SurfaceID}
+		bm := ButtonMap{ID: m.Identifier, ButtonMapID: m.ButtonMapID.Value, ActivityID: m.ActivityID.Value, DeviceID: m.DeviceID.Value, SurfaceID: m.SurfaceID}
 		for _, b := range m.Buttons.Button {
 			bm.Buttons = append(bm.Buttons, RemoteButton{
 				Group: b.Group,

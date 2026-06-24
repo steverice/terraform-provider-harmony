@@ -150,6 +150,46 @@ func TestUpdateButtonCommands(t *testing.T) {
 	}
 }
 
+// TestRestoreButtonMapsToDefault asserts the restore op posts RestoreToDefaultButtonMaps with the
+// buttonMapIds collection — each an AbstractId discriminated as ButtonMapId (the UI's exact call,
+// recovered from the decompiled client). It is gated by AllowWrites.
+func TestRestoreButtonMapsToDefault(t *testing.T) {
+	var gotAction, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAction = strings.Trim(r.Header.Get("SOAPAction"), `"`)
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><RestoreToDefaultButtonMapsResponse xmlns="http://tempuri.org/"/></s:Body></s:Envelope>`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true})
+	if err := c.RestoreButtonMapsToDefault([]string{"52907867"}); err != nil {
+		t.Fatalf("RestoreButtonMapsToDefault: %v", err)
+	}
+	if gotAction != ActionRestoreToDefaultButtonMaps {
+		t.Fatalf("SOAPAction = %q, want %q", gotAction, ActionRestoreToDefaultButtonMaps)
+	}
+	// The collection item is an AbstractId typed as ButtonMapId carrying the id value.
+	if !strings.Contains(gotBody, `<buttonMapIds>`) {
+		t.Errorf("body missing <buttonMapIds>:\n%s", gotBody)
+	}
+	if !strings.Contains(gotBody, `i:type="x:ButtonMapId"`) {
+		t.Errorf("body missing the ButtonMapId discriminator:\n%s", gotBody)
+	}
+	if !strings.Contains(gotBody, `>52907867</Value>`) {
+		t.Errorf("body missing the button-map id value:\n%s", gotBody)
+	}
+}
+
+// TestRestoreButtonMapsToDefaultGated confirms the write gate blocks the op without AllowWrites.
+func TestRestoreButtonMapsToDefaultGated(t *testing.T) {
+	c := NewClient(Config{AllowLive: true}) // AllowWrites false
+	if err := c.RestoreButtonMapsToDefault([]string{"1"}); err == nil {
+		t.Fatal("expected the write gate to refuse RestoreButtonMapsToDefault without AllowWrites")
+	}
+}
+
 // TestUpdateActivity drives the activity write composition: bootstrap (GetMyHousehold) -> read
 // (SimpleGetActivities) -> persist (SaveActivities), asserting the edited fields + accountId land.
 func TestUpdateActivity(t *testing.T) {

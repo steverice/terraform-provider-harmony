@@ -124,11 +124,12 @@ type Device struct {
 
 // ButtonMap mirrors AbstractButtonMap (ActivityButtonMap / DeviceButtonMap).
 type ButtonMap struct {
-	ID         string
-	ActivityID string
-	DeviceID   string
-	SurfaceID  string
-	Buttons    []RemoteButton
+	ID          string // ButtonMapIdentifier (e.g. "device_46091040"); nil on a saved user override
+	ButtonMapID string // persisted ButtonMapId of a user override (the id Restore-to-default keys on)
+	ActivityID  string
+	DeviceID    string
+	SurfaceID   string
+	Buttons     []RemoteButton
 }
 
 // RemoteButton mirrors AbstractRemoteButton's primary-press binding (v1 scope).

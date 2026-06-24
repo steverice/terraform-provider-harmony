@@ -157,8 +157,27 @@ func (r *buttonMapResource) Update(ctx context.Context, req resource.UpdateReque
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-func (r *buttonMapResource) Delete(_ context.Context, _ resource.DeleteRequest, _ *resource.DeleteResponse) {
-	// Restoring to default (RestoreToDefaultButtonMaps) would go here; no-op for the scaffold.
+func (r *buttonMapResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var state buttonMapModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// Restore the managed map to its system default: read the current maps, find this map's
+	// persisted ButtonMapId (set once it was saved as a user override), and restore it. If the
+	// map carries no ButtonMapId it is already at default — nothing to undo.
+	maps, err := r.client.GetButtonMaps()
+	if err != nil {
+		resp.Diagnostics.AddError("button map delete: read failed", err.Error())
+		return
+	}
+	bm, ok := findButtonMap(maps, state.ActivityID.ValueString(), state.DeviceID.ValueString())
+	if !ok || bm.ButtonMapID == "" {
+		return // already gone / already default — un-manage cleanly
+	}
+	if err := r.client.RestoreButtonMapsToDefault([]string{bm.ButtonMapID}); err != nil {
+		resp.Diagnostics.AddError("button map restore-to-default failed", err.Error())
+	}
 }
 
 func (r *buttonMapResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
