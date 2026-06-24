@@ -7,6 +7,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+
+	"github.com/steverice/terraform-provider-harmony/internal/harmony"
 )
 
 // testAccPlaygroundRemoteID is the parents' throwaway hub the button-map fixtures target.
@@ -41,6 +43,17 @@ func TestAccButtonMapResource(t *testing.T) {
 			},
 			{
 				// Update in place: re-bind Menu -> Display (another real command on this device).
+				Config: testAccButtonMapConfig(device, "Display"),
+				Check:  resource.TestCheckResourceAttr("harmony_button_map.test", "button.0.command", "Display"),
+			},
+			{
+				// Drift: mutate the binding out-of-band (Menu -> Return) before this step. The
+				// refresh must detect the drift and the apply must reconcile it back to Display.
+				PreConfig: func() {
+					if err := testAccClient(t).UpdateButtonCommands(device, []harmony.ButtonEdit{{ButtonKey: "Menu", Command: "Return"}}); err != nil {
+						t.Fatalf("out-of-band drift write: %v", err)
+					}
+				},
 				Config: testAccButtonMapConfig(device, "Display"),
 				Check:  resource.TestCheckResourceAttr("harmony_button_map.test", "button.0.command", "Display"),
 			},
