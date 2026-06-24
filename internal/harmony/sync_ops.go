@@ -15,39 +15,26 @@ const syncPollMaxAttempts = 60
 // defaultLocale is the localeId for StartCompileWithLocale (validated live: "en-US").
 const defaultLocale = "en-US"
 
-// StartCompileAndSync compiles the cloud-side config and pushes it to the hub, following the
-// official client's sequence (op shapes + completion signal validated live against the Dover hub):
+// StartCompileAndSync compiles the cloud-side config and pushes it to the hub:
 //
-//	IsUserConfigChanged → (StartCompileWithLocale) → IsRemoteSyncRequired →
-//	  SetRemoteSyncRequired(true) → poll IsRemoteSyncRequired==false → RegisterSuccessfulSync
+//	StartCompileWithLocale → SetRemoteSyncRequired(true) → poll IsRemoteSyncRequired==false →
+//	  RegisterSuccessfulSync
 //
-// Notes from live validation: the bare StartCompile(remoteId) overload faults 1000, so the
-// locale-aware StartCompileWithLocale is used; and GetSyncStatus stays "Unknown" throughout, so the
-// completion signal is IsRemoteSyncRequired flipping back to false once the hub pulls the compile.
-// A clean config (nothing changed, no sync required) issues no writes. requireWrites gates it up
-// front (ErrWritesGated) before any network call.
+// It runs UNCONDITIONALLY (the harmony_sync resource gates *when* this runs via its `triggers`).
+// This is deliberate: validated live against the Dover hub, neither IsUserConfigChanged nor
+// IsRemoteSyncRequired reflects a pending edit (both read false right after a real button remap +
+// compile, while the hub still differed) — IsRemoteSyncRequired is just the manual "please pull"
+// flag, false until set. Guarding on them would silently skip pushing real edits, so we always
+// compile + flag + wait. Op specifics also validated live: the bare StartCompile overload faults
+// 1000 (use the locale-aware one), and the completion signal is IsRemoteSyncRequired flipping back
+// to false once the hub pulls (GetSyncStatus stays "Unknown"). requireWrites gates it up front.
 func (c *Client) StartCompileAndSync() error {
 	if err := c.requireWrites(); err != nil {
 		return err
 	}
-	changed, err := c.remoteIDBoolOp(EndpointCompileManager, ActionIsUserConfigChanged, "IsUserConfigChanged")
-	if err != nil {
-		return err
+	if err := c.startCompileWithLocale(); err != nil {
+		return fmt.Errorf("start compile: %w", err)
 	}
-	if changed {
-		if err := c.startCompileWithLocale(); err != nil {
-			return fmt.Errorf("start compile: %w", err)
-		}
-	}
-
-	required, err := c.IsRemoteSyncRequired()
-	if err != nil {
-		return err
-	}
-	if !required {
-		return nil // config already in sync with the hub; nothing to push
-	}
-
 	if err := c.setRemoteSyncRequired(true); err != nil {
 		return fmt.Errorf("set remote sync required: %w", err)
 	}

@@ -90,12 +90,10 @@ func TestStartCompileAndSync(t *testing.T) {
 		actions = append(actions, action)
 		w.Header().Set("Content-Type", "text/xml; charset=utf-8")
 		switch action {
-		case ActionIsUserConfigChanged:
-			soapResultResponse(w, "IsUserConfigChanged", "true")
 		case ActionStartCompileLocale:
 			soapResultResponse(w, "StartCompileWithLocale", "ok")
 		case ActionIsRemoteSyncRequired:
-			// guard + first poll see "required"; the hub then pulls -> false (sync complete).
+			// the first two polls see "required"; the hub then pulls -> false (sync complete).
 			syncReqCalls++
 			v := "false"
 			if syncReqCalls <= 2 {
@@ -120,42 +118,18 @@ func TestStartCompileAndSync(t *testing.T) {
 	}
 
 	want := []string{
-		ActionIsUserConfigChanged, ActionStartCompileLocale, ActionIsRemoteSyncRequired,
-		ActionSetRemoteSyncRequired, ActionIsRemoteSyncRequired, ActionIsRemoteSyncRequired,
+		ActionStartCompileLocale, ActionSetRemoteSyncRequired,
+		ActionIsRemoteSyncRequired, ActionIsRemoteSyncRequired, ActionIsRemoteSyncRequired,
 		ActionGetMyHousehold, ActionRegisterSuccessSync,
 	}
 	if strings.Join(actions, "\n") != strings.Join(want, "\n") {
 		t.Errorf("call sequence mismatch:\n got: %v\nwant: %v", actions, want)
 	}
 	if syncReqCalls != 3 {
-		t.Errorf("IsRemoteSyncRequired called %d times, want 3 (guard + poll until false)", syncReqCalls)
+		t.Errorf("IsRemoteSyncRequired polled %d times, want 3 (poll until false)", syncReqCalls)
 	}
 }
 
-// TestStartCompileAndSyncCleanNoOps verifies the guard: a clean config (nothing changed,
-// no sync required) issues no compile/push writes.
-func TestStartCompileAndSyncCleanNoOps(t *testing.T) {
-	var actions []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		action := strings.Trim(r.Header.Get("SOAPAction"), `"`)
-		actions = append(actions, action)
-		switch action {
-		case ActionIsUserConfigChanged:
-			soapResultResponse(w, "IsUserConfigChanged", "false")
-		case ActionIsRemoteSyncRequired:
-			soapResultResponse(w, "IsRemoteSyncRequired", "false")
-		default:
-			t.Errorf("clean config should not call %q", action)
-		}
-	}))
-	defer srv.Close()
-
-	c := NewClient(Config{BaseURL: srv.URL, AllowLive: true, AllowWrites: true, RemoteID: "222", SyncPollInterval: time.Millisecond})
-	if err := c.StartCompileAndSync(); err != nil {
-		t.Fatalf("StartCompileAndSync: %v", err)
-	}
-	want := []string{ActionIsUserConfigChanged, ActionIsRemoteSyncRequired}
-	if strings.Join(actions, "\n") != strings.Join(want, "\n") {
-		t.Errorf("clean-config sequence = %v, want %v", actions, want)
-	}
-}
+// (TestStartCompileAndSyncCleanNoOps removed: StartCompileAndSync no longer guards on the
+// IsUserConfigChanged/IsRemoteSyncRequired flags — they don't reflect a pending edit, so it always
+// compiles + pushes. The harmony_sync resource's `triggers` gate when this runs.)

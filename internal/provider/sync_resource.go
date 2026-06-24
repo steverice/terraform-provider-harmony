@@ -76,17 +76,12 @@ func (r *syncResource) Create(ctx context.Context, req resource.CreateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	// Guard: only compile/push if the server says the config actually changed.
-	required, err := r.client.IsRemoteSyncRequired()
-	if err != nil {
-		resp.Diagnostics.AddError("sync precheck failed", err.Error())
+	// Compile + push unconditionally — the resource's `triggers` gate *when* this runs, and the
+	// server's IsUserConfigChanged/IsRemoteSyncRequired flags don't reliably reflect a pending edit
+	// (validated live), so guarding on them would silently skip syncing real changes.
+	if err := r.client.StartCompileAndSync(); err != nil {
+		resp.Diagnostics.AddError("compile/sync failed", err.Error())
 		return
-	}
-	if required {
-		if err := r.client.StartCompileAndSync(); err != nil {
-			resp.Diagnostics.AddError("compile/sync failed", err.Error())
-			return
-		}
 	}
 	plan.ID = types.StringValue("synced")
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
