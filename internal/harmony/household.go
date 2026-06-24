@@ -23,61 +23,98 @@ type Household struct {
 	DeviceIDs   []string
 }
 
-// parseHousehold extracts the bootstrap ids from a GetMyHousehold response. It selects the
-// first account that has a remote (the active one).
-func parseHousehold(body []byte) (*Household, error) {
+type remoteXML struct {
+	ID       idWrapper `xml:"Id"`
+	SkinID   string    `xml:"SkinId"`
+	Surfaces struct {
+		Surface []struct {
+			ID idWrapper `xml:"Id"`
+		} `xml:"Surface"`
+	} `xml:"Surfaces"`
+}
+
+type accountXML struct {
+	ID         idWrapper `xml:"Id"`
+	Activities struct {
+		Activity []struct {
+			ID idWrapper `xml:"Id"`
+		} `xml:"Activity"`
+	} `xml:"Activities"`
+	Devices struct {
+		Device []struct {
+			ID idWrapper `xml:"Id"`
+		} `xml:"Device"`
+	} `xml:"Devices"`
+	Remotes struct {
+		Remote []remoteXML `xml:"Remote"`
+	} `xml:"Remotes"`
+}
+
+// parseHousehold extracts the bootstrap ids from a GetMyHousehold response. A household can hold
+// MULTIPLE accounts, each with multiple hubs/remotes (e.g. several Harmony Hubs on one login). If
+// targetRemoteID is set, it selects the account+remote with that remote id (so the provider can
+// pin a specific hub); otherwise it falls back to the first account's first (non-empty) remote.
+// Empty placeholder <Remote> entries (no id) are skipped.
+func parseHousehold(body []byte, targetRemoteID string) (*Household, error) {
 	var env struct {
-		Accounts []struct {
-			ID         idWrapper `xml:"Id"`
-			Activities struct {
-				Activity []struct {
-					ID idWrapper `xml:"Id"`
-				} `xml:"Activity"`
-			} `xml:"Activities"`
-			Devices struct {
-				Device []struct {
-					ID idWrapper `xml:"Id"`
-				} `xml:"Device"`
-			} `xml:"Devices"`
-			Remotes struct {
-				Remote []struct {
-					ID       idWrapper `xml:"Id"`
-					SkinID   string    `xml:"SkinId"`
-					Surfaces struct {
-						Surface []struct {
-							ID idWrapper `xml:"Id"`
-						} `xml:"Surface"`
-					} `xml:"Surfaces"`
-				} `xml:"Remote"`
-			} `xml:"Remotes"`
-		} `xml:"Body>GetMyHouseholdResponse>GetMyHouseholdResult>Accounts>Account"`
+		Accounts []accountXML `xml:"Body>GetMyHouseholdResponse>GetMyHouseholdResult>Accounts>Account"`
 	}
 	if err := xml.Unmarshal(body, &env); err != nil {
 		return nil, err
 	}
 
-	for _, a := range env.Accounts {
-		if len(a.Remotes.Remote) == 0 {
-			continue // skip accounts with no remote — not the active one
-		}
-		r := a.Remotes.Remote[0]
-		h := &Household{
-			AccountID: a.ID.Value,
-			RemoteID:  r.ID.Value,
-			SkinID:    r.SkinID,
-		}
-		if len(r.Surfaces.Surface) > 0 {
-			h.SurfaceID = r.Surfaces.Surface[0].ID.Value
-		}
-		for _, act := range a.Activities.Activity {
-			h.ActivityIDs = append(h.ActivityIDs, act.ID.Value)
-		}
-		for _, d := range a.Devices.Device {
-			h.DeviceIDs = append(h.DeviceIDs, d.ID.Value)
-		}
-		return h, nil
+	type pair struct {
+		acc *accountXML
+		rem *remoteXML
 	}
-	return nil, fmt.Errorf("harmony: no account with a remote in GetMyHousehold response")
+	var pairs []pair
+	for ai := range env.Accounts {
+		a := &env.Accounts[ai]
+		for ri := range a.Remotes.Remote {
+			r := &a.Remotes.Remote[ri]
+			if r.ID.Value == "" {
+				continue // placeholder / empty remote
+			}
+			pairs = append(pairs, pair{a, r})
+		}
+	}
+	if len(pairs) == 0 {
+		return nil, fmt.Errorf("harmony: no account with a remote in GetMyHousehold response")
+	}
+
+	sel := pairs[0]
+	if targetRemoteID != "" {
+		found := false
+		for _, p := range pairs {
+			if p.rem.ID.Value == targetRemoteID {
+				sel, found = p, true
+				break
+			}
+		}
+		if !found {
+			ids := make([]string, len(pairs))
+			for i, p := range pairs {
+				ids[i] = p.rem.ID.Value
+			}
+			return nil, fmt.Errorf("harmony: remote %q not found in household (hubs present: %v)", targetRemoteID, ids)
+		}
+	}
+
+	h := &Household{
+		AccountID: sel.acc.ID.Value,
+		RemoteID:  sel.rem.ID.Value,
+		SkinID:    sel.rem.SkinID,
+	}
+	if len(sel.rem.Surfaces.Surface) > 0 {
+		h.SurfaceID = sel.rem.Surfaces.Surface[0].ID.Value
+	}
+	for _, act := range sel.acc.Activities.Activity {
+		h.ActivityIDs = append(h.ActivityIDs, act.ID.Value)
+	}
+	for _, d := range sel.acc.Devices.Device {
+		h.DeviceIDs = append(h.DeviceIDs, d.ID.Value)
+	}
+	return h, nil
 }
 
 // remoteID resolves the hub remote id: the explicitly configured Config.RemoteID if set,
@@ -119,5 +156,7 @@ func (c *Client) GetHousehold() (*Household, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseHousehold(resp)
+	// Config.RemoteID pins which hub to target when the household has several (e.g. Dover Den
+	// vs the parents' hub); empty selects the first.
+	return parseHousehold(resp, c.cfg.RemoteID)
 }
