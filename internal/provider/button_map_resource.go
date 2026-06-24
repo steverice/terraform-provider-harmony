@@ -3,7 +3,9 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -13,9 +15,10 @@ import (
 )
 
 var (
-	_ resource.Resource                = (*buttonMapResource)(nil)
-	_ resource.ResourceWithConfigure   = (*buttonMapResource)(nil)
-	_ resource.ResourceWithImportState = (*buttonMapResource)(nil)
+	_ resource.Resource                     = (*buttonMapResource)(nil)
+	_ resource.ResourceWithConfigure        = (*buttonMapResource)(nil)
+	_ resource.ResourceWithImportState      = (*buttonMapResource)(nil)
+	_ resource.ResourceWithConfigValidators = (*buttonMapResource)(nil)
 )
 
 // NewButtonMapResource constructs the harmony_button_map resource.
@@ -183,8 +186,29 @@ func (r *buttonMapResource) Delete(ctx context.Context, req resource.DeleteReque
 	}
 }
 
+// ConfigValidators enforces that a button map is bound to exactly one of activity_id / device_id —
+// the two are mutually exclusive (an ActivityButtonMap vs a DeviceButtonMap) and one is required.
+func (r *buttonMapResource) ConfigValidators(_ context.Context) []resource.ConfigValidator {
+	return []resource.ConfigValidator{
+		resourcevalidator.ExactlyOneOf(path.MatchRoot("activity_id"), path.MatchRoot("device_id")),
+	}
+}
+
+// ImportState imports a device button map by its identifier ("device_<deviceId>"): it seeds both
+// the id and the device_id so the subsequent Read can locate the map. (Activity button maps are not
+// yet importable.)
 func (r *buttonMapResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	id := req.ID
+	deviceID, ok := strings.CutPrefix(id, "device_")
+	if !ok || deviceID == "" {
+		resp.Diagnostics.AddError(
+			"Unsupported import id",
+			fmt.Sprintf("button map import id %q must be of the form \"device_<deviceId>\" (e.g. device_46091040)", id),
+		)
+		return
+	}
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("device_id"), deviceID)...)
 }
 
 // writeButtons persists the managed button bindings via the full-fidelity raw round-trip

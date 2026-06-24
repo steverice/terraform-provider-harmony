@@ -3,6 +3,7 @@ package provider
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -56,6 +57,36 @@ func TestAccButtonMapResource(t *testing.T) {
 				},
 				Config: testAccButtonMapConfig(device, "Display"),
 				Check:  resource.TestCheckResourceAttr("harmony_button_map.test", "button.0.command", "Display"),
+			},
+			{
+				// Import by the device map identifier reconstructs device_id + id. The managed
+				// buttons aren't part of the identity (carry-through), so they're verify-ignored.
+				ResourceName:            "harmony_button_map.test",
+				ImportState:             true,
+				ImportStateId:           "device_" + device,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"button"},
+			},
+		},
+	})
+}
+
+// TestAccButtonMapValidators is hermetic (config validation only, no cloud): a button map must be
+// bound to exactly one of activity_id / device_id — both-set and neither-set are rejected at plan.
+func TestAccButtonMapValidators(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: `resource "harmony_button_map" "t" {
+  activity_id = "1"
+  device_id   = "2"
+}`,
+				ExpectError: regexp.MustCompile(`(?i)exactly one of`),
+			},
+			{
+				Config:      `resource "harmony_button_map" "t" {}`,
+				ExpectError: regexp.MustCompile(`(?i)exactly one of`),
 			},
 		},
 	})
