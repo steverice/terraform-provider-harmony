@@ -157,6 +157,16 @@ func parseButtonMaps(body []byte) ([]ButtonMap, error) {
 // drift inspection and as the read half of the pull-modify-save write path. The live call is
 // gated inside soapCall (refuses unless AllowLive).
 func (c *Client) GetButtonMaps() ([]ButtonMap, error) {
+	resp, err := c.getButtonMapsRaw()
+	if err != nil {
+		return nil, err
+	}
+	return parseButtonMaps(resp)
+}
+
+// getButtonMapsRaw returns the raw GetButtonMaps SOAP response — the full-fidelity source the
+// write path edits and reposts (the parsed DTOs are lossy, so writes must use the raw bytes).
+func (c *Client) getButtonMapsRaw() ([]byte, error) {
 	h, err := c.household()
 	if err != nil {
 		return nil, err
@@ -165,11 +175,7 @@ func (c *Client) GetButtonMaps() ([]ButtonMap, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.soapCall(EndpointButtonMapping, ActionGetButtonMaps, body)
-	if err != nil {
-		return nil, err
-	}
-	return parseButtonMaps(resp)
+	return c.soapCall(EndpointButtonMapping, ActionGetButtonMaps, body)
 }
 
 // GetActivities reads the account's activities (UserAccountDirector.SimpleGetActivities,

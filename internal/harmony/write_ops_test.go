@@ -10,7 +10,7 @@ import (
 // exactly the targeted button's command and preserves every other byte (the fidelity guarantee
 // that makes a write safe on an un-rebuildable config).
 const sampleButtonMapsXML = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
-	`<GetButtonMapsResponse xmlns="http://tempuri.org/"><GetButtonMapsResult xmlns:a="x" xmlns:i="y">` +
+	`<GetButtonMapsResponse xmlns="http://tempuri.org/"><GetButtonMapsResult xmlns:a="urn:ubm" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">` +
 	`<a:AbstractButtonMap i:type="a:DeviceButtonMap"><a:ButtonMapIdentifier>device_111</a:ButtonMapIdentifier>` +
 	`<a:Buttons>` +
 	`<a:AbstractRemoteButton><a:ButtonAction i:type="a:ButtonCommandAction"><a:CommandName>Menu</a:CommandName><a:Order>0</a:Order></a:ButtonAction><a:ButtonKey>Menu</a:ButtonKey></a:AbstractRemoteButton>` +
@@ -51,6 +51,28 @@ func TestEditButtonCommandErrors(t *testing.T) {
 	}
 	if _, err := editButtonCommand(raw, "device_999", "Exit", "X"); err == nil {
 		t.Error("expected error for a device map that does not exist")
+	}
+}
+
+func TestExtractButtonMap(t *testing.T) {
+	inner, itype, err := extractButtonMap([]byte(sampleButtonMapsXML), "device_111")
+	if err != nil {
+		t.Fatalf("extractButtonMap: %v", err)
+	}
+	if itype != "a:DeviceButtonMap" {
+		t.Errorf("itype = %q, want a:DeviceButtonMap", itype)
+	}
+	s := string(inner)
+	// inner = the device_111 map's content only (not device_222, not the open/close tags).
+	if !strings.Contains(s, "device_111") || strings.Contains(s, "device_222") {
+		t.Errorf("inner content wrong (should be device_111 only):\n%s", s)
+	}
+	if strings.Contains(s, "<a:AbstractButtonMap") || strings.Contains(s, "</a:AbstractButtonMap>") {
+		t.Errorf("inner should exclude the AbstractButtonMap tags themselves")
+	}
+	// the content is verbatim — both this map's buttons are present.
+	if !strings.Contains(s, "<a:ButtonKey>Menu</a:ButtonKey>") || !strings.Contains(s, "<a:ButtonKey>Exit</a:ButtonKey>") {
+		t.Errorf("inner missing the map's buttons:\n%s", s)
 	}
 }
 

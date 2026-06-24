@@ -37,23 +37,24 @@ const (
 
 // SOAPAction header values (what WCF dispatches on), per operation.
 const (
-	ActionGetButtonMaps         = TempuriNS + "IUserButtonMappingManager/GetButtonMaps"
-	ActionSaveButtonMaps        = TempuriNS + "IUserButtonMappingManager/SaveButtonMaps"
-	ActionGetMyHousehold        = TempuriNS + "IAccountManager/GetMyHousehold"           // bootstrap: accountId/remoteId/skinId
-	ActionSimpleGetActivities   = TempuriNS + "IUserAccountDirector/SimpleGetActivities" // account-scoped activities read
-	ActionGetActivities         = TempuriNS + "IActivityManager/GetActivities"
-	ActionSaveActivities        = TempuriNS + "IActivityManager/SaveActivities"
-	ActionGetCommands           = TempuriNS + "IDeviceManager/GetCommands"
-	ActionGetMyDevices          = TempuriNS + "IDeviceManager/GetMyDevices" // the account's own devices
-	ActionGetDevices            = TempuriNS + "IDeviceManager/GetDevices"   // global catalog; unused
-	ActionUpdateMyData          = TempuriNS + "IDeviceManager/UpdateMyData"
-	ActionStartCompile          = TempuriNS + "ICompileManager/StartCompile"           // takes just RemoteId
-	ActionStartCompileLocale    = TempuriNS + "ICompileManager/StartCompileWithLocale" // extra args unknown; unused
-	ActionIsUserConfigChanged   = TempuriNS + "ICompileManager/IsUserConfigChanged"
-	ActionIsRemoteSyncRequired  = TempuriNS + "ICompileManager/IsRemoteSyncRequired"
-	ActionSetRemoteSyncRequired = TempuriNS + "IRemoteManager/SetRemoteSyncRequired"
-	ActionGetSyncStatus         = TempuriNS + "IRemoteManager/GetSyncStatus"
-	ActionRegisterSuccessSync   = TempuriNS + "IRemoteManager/RegisterSuccessfulSync"
+	ActionGetButtonMaps              = TempuriNS + "IUserButtonMappingManager/GetButtonMaps"
+	ActionSaveButtonMaps             = TempuriNS + "IUserButtonMappingManager/SaveButtonMaps"
+	ActionUpdateDeviceModeButtonMaps = TempuriNS + "IUserButtonMappingManager/UpdateDeviceModeButtonMaps"
+	ActionGetMyHousehold             = TempuriNS + "IAccountManager/GetMyHousehold"           // bootstrap: accountId/remoteId/skinId
+	ActionSimpleGetActivities        = TempuriNS + "IUserAccountDirector/SimpleGetActivities" // account-scoped activities read
+	ActionGetActivities              = TempuriNS + "IActivityManager/GetActivities"
+	ActionSaveActivities             = TempuriNS + "IActivityManager/SaveActivities"
+	ActionGetCommands                = TempuriNS + "IDeviceManager/GetCommands"
+	ActionGetMyDevices               = TempuriNS + "IDeviceManager/GetMyDevices" // the account's own devices
+	ActionGetDevices                 = TempuriNS + "IDeviceManager/GetDevices"   // global catalog; unused
+	ActionUpdateMyData               = TempuriNS + "IDeviceManager/UpdateMyData"
+	ActionStartCompile               = TempuriNS + "ICompileManager/StartCompile"           // takes just RemoteId
+	ActionStartCompileLocale         = TempuriNS + "ICompileManager/StartCompileWithLocale" // extra args unknown; unused
+	ActionIsUserConfigChanged        = TempuriNS + "ICompileManager/IsUserConfigChanged"
+	ActionIsRemoteSyncRequired       = TempuriNS + "ICompileManager/IsRemoteSyncRequired"
+	ActionSetRemoteSyncRequired      = TempuriNS + "IRemoteManager/SetRemoteSyncRequired"
+	ActionGetSyncStatus              = TempuriNS + "IRemoteManager/GetSyncStatus"
+	ActionRegisterSuccessSync        = TempuriNS + "IRemoteManager/RegisterSuccessfulSync"
 )
 
 // DataContract namespaces for the DTO payloads (from the WSDL ns* prefixes; match the
