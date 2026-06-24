@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+
+	"github.com/steverice/terraform-provider-harmony/internal/harmony"
 )
 
 // TestAccActivityResource exercises the harmony_activity rename path against the playground. The
@@ -33,7 +35,13 @@ func TestAccActivityResource(t *testing.T) {
 				),
 			},
 			{
-				// Revert so the activity is left at its original name once the resource is destroyed.
+				// Drift: rename the activity out-of-band, then confirm refresh detects it and apply
+				// reconciles back to origName (so destroy leaves it at its original name).
+				PreConfig: func() {
+					if err := testAccClient(t).UpdateActivity(activityID, harmony.ActivityEdit{"Name": "Drifted Name"}); err != nil {
+						t.Fatalf("out-of-band drift write: %v", err)
+					}
+				},
 				Config: testAccActivityConfig(activityID, origName, order),
 				Check:  resource.TestCheckResourceAttr("harmony_activity.test", "name", origName),
 			},
