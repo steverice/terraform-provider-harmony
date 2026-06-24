@@ -117,6 +117,57 @@ func TestEditButtonAction(t *testing.T) {
 	}
 }
 
+// TestEditButtonActionFidelity is the core "writes don't corrupt the precious config" guarantee:
+// against a FULL-fidelity button (every field the read DTO drops — EventType/Id/Order, FunctionId,
+// ButtonState, ButtonImage, and a populated ButtonLongPressAction with its own command+device), a
+// retarget changes ONLY the primary action's CommandName + DeviceId and leaves every other byte
+// identical. Verified by reversing exactly the two edits and asserting the original bytes return.
+func TestEditButtonActionFidelity(t *testing.T) {
+	c := dcCommonNS
+	idw := func(v string) string {
+		return `<a:DeviceId xmlns:b="` + c + `"><b:IsPersisted>true</b:IsPersisted><b:Value i:type="e:long">` + v + `</b:Value></a:DeviceId>`
+	}
+	fnId := `<a:FunctionId xmlns:b="` + c + `"><b:IsPersisted>false</b:IsPersisted><b:Value i:type="e:long">90</b:Value></a:FunctionId>`
+	inner := []byte(`<a:ButtonMapIdentifier>device_111</a:ButtonMapIdentifier><a:Buttons>` +
+		`<a:AbstractRemoteButton i:type="a:HardRemoteButton">` +
+		`<a:ButtonAction i:type="a:ButtonCommandAction"><a:EventType>1</a:EventType><a:Id>0</a:Id><a:Order>0</a:Order>` +
+		`<a:CommandName>Direct</a:CommandName>` + idw("111") + fnId + `</a:ButtonAction>` +
+		`<a:ButtonDoublePressAction i:nil="true"/>` +
+		`<a:ButtonId>1876420595</a:ButtonId>` +
+		`<a:ButtonLongPressAction i:type="a:ButtonCommandAction"><a:EventType>2</a:EventType><a:Id>0</a:Id><a:Order>0</a:Order>` +
+		`<a:CommandName>Return</a:CommandName>` + idw("111") + fnId + `</a:ButtonLongPressAction>` +
+		`<a:ButtonState>Original</a:ButtonState>` +
+		`<a:ButtonImage>SomeImageKey</a:ButtonImage>` +
+		`<a:FunctionGroupType>Default</a:FunctionGroupType>` +
+		`<a:ButtonKey>Red</a:ButtonKey>` +
+		`</a:AbstractRemoteButton></a:Buttons>`)
+
+	out, err := editButtonAction(inner, "Red", "222", "Yellow")
+	if err != nil {
+		t.Fatalf("editButtonAction: %v", err)
+	}
+	// Reverse exactly the two intended edits; the result must be byte-identical to the input.
+	rev := out
+	rev = bytesReplaceOnce(rev, []byte("<a:CommandName>Yellow</a:CommandName>"), []byte("<a:CommandName>Direct</a:CommandName>"))
+	rev = bytesReplaceOnce(rev, []byte(`<b:Value i:type="e:long">222</b:Value>`), []byte(`<b:Value i:type="e:long">111</b:Value>`))
+	if !bytes.Equal(rev, inner) {
+		t.Errorf("edit changed more than the primary command + device\n got: %s\nwant: %s", out, inner)
+	}
+	// The long-press action is untouched: its Return command and device 111 survive; only the
+	// primary device became 222 (exactly one occurrence).
+	if !bytes.Contains(out, []byte("<a:CommandName>Return</a:CommandName>")) {
+		t.Errorf("long-press CommandName was altered:\n%s", out)
+	}
+	if got := bytes.Count(out, []byte(`<b:Value i:type="e:long">222</b:Value>`)); got != 1 {
+		t.Errorf("expected exactly 1 retargeted device (222), got %d:\n%s", got, out)
+	}
+	if got := bytes.Count(out, []byte(`<b:Value i:type="e:long">111</b:Value>`)); got != 1 {
+		t.Errorf("expected the long-press device (111) to survive once, got %d:\n%s", got, out)
+	}
+}
+
+func bytesReplaceOnce(s, old, new []byte) []byte { return bytes.Replace(s, old, new, 1) }
+
 // TestEditButtonActionCommandOnly: a command-only edit (empty newDevice) leaves the DeviceId alone.
 func TestEditButtonActionCommandOnly(t *testing.T) {
 	inner, _, _ := extractButtonMap([]byte(sampleButtonMapsXML), "111")
