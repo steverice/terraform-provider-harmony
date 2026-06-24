@@ -11,27 +11,44 @@ import (
 func intPtr(i int) *int { return &i }
 
 func TestApplyActivity(t *testing.T) {
-	m := &activityModel{ID: types.StringValue("30278677")}
+	// Carry-through (like button maps): only roles the config manages are refreshed from live;
+	// unmanaged live roles are NOT added, so an activity managing just name/order shows no role drift.
+	m := &activityModel{
+		ID: types.StringValue("30278677"),
+		Roles: []roleModel{
+			{Type: types.StringValue("DisplayActivityRole"), Device: types.StringValue("46091043")},
+		},
+	}
 	applyActivity(m, harmony.Activity{
 		ID: "30278677", Name: "Watch TV", Order: 2,
 		Roles: []harmony.ActivityRole{
 			{Type: "DisplayActivityRole", DeviceID: "46091043", SelectedInput: "117337871", PowerOnOrder: intPtr(1)},
-			{Type: "VolumeActivityRole", DeviceID: "50153037"}, // no input / power orders -> null
+			{Type: "VolumeActivityRole", DeviceID: "50153037"}, // unmanaged -> not added
 		},
 	})
 
 	if m.Name.ValueString() != "Watch TV" || m.Order.ValueInt64() != 2 {
 		t.Errorf("name/order = %q/%d, want Watch TV/2", m.Name.ValueString(), m.Order.ValueInt64())
 	}
-	if len(m.Roles) != 2 {
-		t.Fatalf("roles = %d, want 2", len(m.Roles))
+	if len(m.Roles) != 1 {
+		t.Fatalf("carry-through: managed roles should stay 1 (unmanaged VolumeActivityRole not added), got %d", len(m.Roles))
 	}
 	if m.Roles[0].Type.ValueString() != "DisplayActivityRole" || m.Roles[0].Device.ValueString() != "46091043" ||
 		m.Roles[0].SelectedInput.ValueString() != "117337871" || m.Roles[0].PowerOnOrder.ValueInt64() != 1 {
-		t.Errorf("role[0] = %+v", m.Roles[0])
+		t.Errorf("managed role not refreshed from live: %+v", m.Roles[0])
 	}
-	if !m.Roles[1].SelectedInput.IsNull() || !m.Roles[1].PowerOnOrder.IsNull() {
-		t.Errorf("role[1] empty input / nil power order should map to null, got %+v", m.Roles[1])
+}
+
+// TestApplyActivityNoRoles: an activity managing only name/order tracks no roles, so the live
+// roles are carried through untouched (no perpetual plan diff against unmanaged roles).
+func TestApplyActivityNoRoles(t *testing.T) {
+	m := &activityModel{ID: types.StringValue("1")}
+	applyActivity(m, harmony.Activity{
+		ID: "1", Name: "X", Order: 0,
+		Roles: []harmony.ActivityRole{{Type: "DisplayActivityRole", DeviceID: "9"}},
+	})
+	if len(m.Roles) != 0 {
+		t.Errorf("no managed roles -> none added (carry-through), got %d", len(m.Roles))
 	}
 }
 

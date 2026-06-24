@@ -23,20 +23,23 @@ func optInt(p *int) types.Int64 {
 	return types.Int64Value(int64(*p))
 }
 
-// applyActivity refreshes a TF activity model from the cloud activity (Read/drift): name,
-// order, and the roles are set to the live values so a plan diffs config against reality.
+// applyActivity refreshes a TF activity model from the cloud activity (Read/drift): name and
+// order are set to the live values. Roles are carried through like button maps — only the roles
+// the config manages (matched by role Type) are refreshed from live; unmanaged live roles are not
+// added, so an activity managing just name/order shows no perpetual role diff.
 func applyActivity(m *activityModel, a harmony.Activity) {
 	m.Name = optStr(a.Name)
 	m.Order = types.Int64Value(int64(a.Order))
-	m.Roles = nil
-	for _, role := range a.Roles {
-		m.Roles = append(m.Roles, roleModel{
-			Type:          types.StringValue(role.Type),
-			Device:        types.StringValue(role.DeviceID),
-			SelectedInput: optStr(role.SelectedInput),
-			PowerOnOrder:  optInt(role.PowerOnOrder),
-			PowerOffOrder: optInt(role.PowerOffOrder),
-		})
+	for i := range m.Roles {
+		for _, role := range a.Roles {
+			if role.Type == m.Roles[i].Type.ValueString() {
+				m.Roles[i].Device = types.StringValue(role.DeviceID)
+				m.Roles[i].SelectedInput = optStr(role.SelectedInput)
+				m.Roles[i].PowerOnOrder = optInt(role.PowerOnOrder)
+				m.Roles[i].PowerOffOrder = optInt(role.PowerOffOrder)
+				break
+			}
+		}
 	}
 }
 
