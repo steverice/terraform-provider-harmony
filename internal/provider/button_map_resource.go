@@ -184,9 +184,10 @@ func (r *buttonMapResource) ImportState(ctx context.Context, req resource.Import
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-// writeButtons persists the managed button commands via the full-fidelity raw round-trip
-// (UpdateButtonCommands), not the lossy DTO. v1 supports device button maps (keyed by device_id)
-// and the command binding; cross-device retarget (the per-button `device` field) is a follow-on.
+// writeButtons persists the managed button bindings via the full-fidelity raw round-trip
+// (UpdateButtonCommands), not the lossy DTO. v1 supports device button maps (keyed by device_id),
+// the command binding, and cross-device retarget: when a button's `device` differs from the map's
+// device_id, the target device id is retargeted too (otherwise only the command is changed).
 func (r *buttonMapResource) writeButtons(m buttonMapModel) error {
 	deviceID := m.DeviceID.ValueString()
 	if deviceID == "" {
@@ -194,7 +195,11 @@ func (r *buttonMapResource) writeButtons(m buttonMapModel) error {
 	}
 	edits := make([]harmony.ButtonEdit, 0, len(m.Buttons))
 	for _, b := range m.Buttons {
-		edits = append(edits, harmony.ButtonEdit{ButtonKey: b.Name.ValueString(), Command: b.Command.ValueString()})
+		edit := harmony.ButtonEdit{ButtonKey: b.Name.ValueString(), Command: b.Command.ValueString()}
+		if target := b.Device.ValueString(); target != "" && target != deviceID {
+			edit.Device = target // cross-device retarget (splice the action's target DeviceId)
+		}
+		edits = append(edits, edit)
 	}
 	return r.client.UpdateButtonCommands(deviceID, edits)
 }

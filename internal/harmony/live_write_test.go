@@ -215,6 +215,108 @@ func TestLiveButtonMapDeleteRoundTrip(t *testing.T) {
 	t.Logf("✅ delete round-trip OK: device %s restored to default (identifier back, override removed)", dev)
 }
 
+// TestLiveButtonRetargetRoundTrip validates cross-device retarget on a PLAYGROUND hub: it takes a
+// button on a clean device A and retargets its primary action to a DIFFERENT device B (with one of
+// B's real commands), confirms the live action's DeviceId + CommandName both changed, reverts, and
+// restores A to default. Skipped unless HARMONY_ALLOW_WRITES=1.
+func TestLiveButtonRetargetRoundTrip(t *testing.T) {
+	if os.Getenv("HARMONY_ALLOW_WRITES") != "1" {
+		t.Skip("set HARMONY_ALLOW_WRITES=1 (+ creds, HARMONY_REMOTE_ID=playground) to run the retarget round-trip")
+	}
+	email, pw := os.Getenv("HARMONY_EMAIL"), os.Getenv("HARMONY_PASSWORD")
+	if email == "" || pw == "" {
+		t.Fatal("creds required")
+	}
+	c := NewClient(Config{Email: email, Password: pw, RemoteID: os.Getenv("HARMONY_REMOTE_ID"), AllowLive: true, AllowWrites: true})
+	if err := c.Login(); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	read := func() []ButtonMap {
+		m, err := c.GetButtonMaps()
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		return m
+	}
+	maps := read()
+	// Device A: a clean device map with a button whose primary action targets A itself.
+	// Device B: any other device with a command we can borrow as a valid retarget target.
+	var devA, btn, origCmd, devB, cmdB string
+	for _, m := range maps {
+		if m.ID == "" || m.ButtonMapID != "" {
+			continue // skip existing overrides
+		}
+		for _, b := range m.Buttons {
+			if b.Action.DeviceID == m.DeviceID && b.Action.Command != "" {
+				devA, btn, origCmd = m.DeviceID, b.Name, b.Action.Command
+				break
+			}
+		}
+		if devA != "" {
+			break
+		}
+	}
+	for _, m := range maps {
+		if m.DeviceID != devA {
+			for _, b := range m.Buttons {
+				if b.Action.Command != "" {
+					devB, cmdB = m.DeviceID, b.Action.Command
+					break
+				}
+			}
+		}
+		if devB != "" {
+			break
+		}
+	}
+	if devA == "" || devB == "" {
+		t.Skip("could not find a clean device A + a distinct device B with commands on this hub")
+	}
+	t.Logf("retarget device %s button %q: (%s,%s) -> (%s,%s)", devA, btn, devA, origCmd, devB, cmdB)
+
+	actionOf := func(ms []ButtonMap, dev, name string) ButtonAction {
+		for _, m := range ms {
+			if m.DeviceID == dev {
+				for _, b := range m.Buttons {
+					if b.Name == name {
+						return b.Action
+					}
+				}
+			}
+		}
+		return ButtonAction{}
+	}
+
+	// Retarget the button's action to device B + B's command.
+	if err := c.UpdateButtonCommands(devA, []ButtonEdit{{ButtonKey: btn, Command: cmdB, Device: devB}}); err != nil {
+		t.Fatalf("retarget: %v", err)
+	}
+	if got := actionOf(read(), devA, btn); got.DeviceID != devB || got.Command != cmdB {
+		t.Fatalf("retarget did NOT persist: action=%+v, want device %s cmd %s", got, devB, cmdB)
+	}
+	t.Logf("retarget persisted: button %q now -> device %s / %s", btn, devB, cmdB)
+
+	// Revert the binding, then restore the device map to default to leave the hub clean.
+	if err := c.UpdateButtonCommands(devA, []ButtonEdit{{ButtonKey: btn, Command: origCmd, Device: devA}}); err != nil {
+		t.Fatalf("revert: %v", err)
+	}
+	if got := actionOf(read(), devA, btn); got.DeviceID != devA || got.Command != origCmd {
+		t.Fatalf("revert FAILED: action=%+v, want device %s cmd %s", got, devA, origCmd)
+	}
+	var bmID string
+	for _, m := range read() {
+		if m.DeviceID == devA {
+			bmID = m.ButtonMapID
+		}
+	}
+	if bmID != "" {
+		if err := c.RestoreButtonMapsToDefault([]string{bmID}); err != nil {
+			t.Fatalf("restore-to-default cleanup: %v (device %s left as override)", err, devA)
+		}
+	}
+	t.Logf("✅ retarget round-trip OK: device %s reverted and restored to default", devA)
+}
+
 func activityName(acts []Activity, id string) string {
 	for _, a := range acts {
 		if a.ID == id {

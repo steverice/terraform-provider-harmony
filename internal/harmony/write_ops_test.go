@@ -78,6 +78,57 @@ func TestEditCommandInMap(t *testing.T) {
 	}
 }
 
+// TestEditButtonAction covers cross-device retarget: changing the primary ButtonAction's target
+// DeviceId AND CommandName, leaving the FunctionId, double/long-press actions, and every other byte
+// untouched. The button has a populated ButtonAction DeviceId (the retarget surface).
+func TestEditButtonAction(t *testing.T) {
+	inner := []byte(`<a:ButtonMapIdentifier>device_111</a:ButtonMapIdentifier><a:Buttons>` +
+		`<a:AbstractRemoteButton><a:ButtonAction i:type="a:ButtonCommandAction">` +
+		`<a:CommandName>Direct</a:CommandName>` +
+		`<a:DeviceId xmlns:b="` + dcCommonNS + `"><b:IsPersisted>true</b:IsPersisted><b:Value i:type="c:long">111</b:Value></a:DeviceId>` +
+		`<a:FunctionId xmlns:b="` + dcCommonNS + `"><b:Value i:type="c:long">90</b:Value></a:FunctionId>` +
+		`</a:ButtonAction>` +
+		`<a:ButtonLongPressAction i:type="a:ButtonCommandAction"><a:CommandName>Direct</a:CommandName>` +
+		`<a:DeviceId xmlns:b="` + dcCommonNS + `"><b:Value i:type="c:long">111</b:Value></a:DeviceId></a:ButtonLongPressAction>` +
+		`<a:ButtonKey>Red</a:ButtonKey></a:AbstractRemoteButton>` +
+		`</a:Buttons>`)
+
+	out, err := editButtonAction(inner, "Red", "222", "Yellow")
+	if err != nil {
+		t.Fatalf("editButtonAction: %v", err)
+	}
+	s := string(out)
+	// Primary action: command retargeted, target device retargeted.
+	if !strings.Contains(s, `<a:CommandName>Yellow</a:CommandName>`) {
+		t.Errorf("primary CommandName not changed to Yellow:\n%s", s)
+	}
+	if !strings.Contains(s, `<b:Value i:type="c:long">222</b:Value></a:DeviceId>`) {
+		t.Errorf("primary ButtonAction DeviceId not changed to 222:\n%s", s)
+	}
+	// FunctionId untouched; long-press action untouched (still device 111 / Direct).
+	if !strings.Contains(s, `<b:Value i:type="c:long">90</b:Value></a:FunctionId>`) {
+		t.Errorf("FunctionId was altered:\n%s", s)
+	}
+	if c := strings.Count(s, `>Direct</a:CommandName>`); c != 1 {
+		t.Errorf("long-press CommandName should remain Direct (1 occurrence), got %d:\n%s", c, s)
+	}
+	if c := strings.Count(s, `>111</b:Value>`); c != 1 {
+		t.Errorf("long-press DeviceId should remain 111 (1 occurrence), got %d:\n%s", c, s)
+	}
+}
+
+// TestEditButtonActionCommandOnly: a command-only edit (empty newDevice) leaves the DeviceId alone.
+func TestEditButtonActionCommandOnly(t *testing.T) {
+	inner, _, _ := extractButtonMap([]byte(sampleButtonMapsXML), "111")
+	out, err := editButtonAction(inner, "Exit", "", "Clear")
+	if err != nil {
+		t.Fatalf("editButtonAction: %v", err)
+	}
+	if !strings.Contains(string(out), `<a:CommandName>Clear</a:CommandName>`) {
+		t.Errorf("command not changed:\n%s", out)
+	}
+}
+
 func TestEditCommandInMapErrors(t *testing.T) {
 	inner, _, _ := extractButtonMap([]byte(sampleButtonMapsXML), "111")
 	if _, err := editCommandInMap(inner, "Nope", "X"); err == nil {

@@ -16,24 +16,38 @@ import (
 // without modeling every field (the read DTOs are intentionally lossy). It requires exactly one
 // match; zero or many is an error.
 func editCommandInMap(inner []byte, buttonKey, newCommand string) ([]byte, error) {
+	return editButtonAction(inner, buttonKey, "", newCommand)
+}
+
+// editButtonAction performs byte-precise, fidelity-preserving edits of a button's primary
+// ButtonAction in a raw map's inner XML: within the AbstractRemoteButton whose <ButtonKey> equals
+// buttonKey, it can retarget the command (CommandName text, when newCommand != "") and/or the
+// target device (the ButtonAction's direct <DeviceId>'s <Value> text, when newDevice != "") —
+// leaving every other byte untouched (FunctionId, double/long-press actions, all other buttons).
+// Only the PRIMARY <ButtonAction> is touched (not ButtonDoublePressAction/ButtonLongPressAction).
+// Requires exactly one button match; zero or many is an error.
+func editButtonAction(inner []byte, buttonKey, newDevice, newCommand string) ([]byte, error) {
 	dec := xml.NewDecoder(bytes.NewReader(inner))
 
 	var stack []string // local-name element stack
 	var curButtonKey string
-	var capturing bool                    // inside a target <ButtonAction>/<CommandName>
-	var tentStart, tentEnd int64 = -1, -1 // byte range of the current button's command text
-	var spliceStart, spliceEnd int64 = -1, -1
+	// tentative text ranges for the current button's primary action (reset per button).
+	var cmdStart, cmdEnd int64 = -1, -1
+	var devStart, devEnd int64 = -1, -1
+	var capCmd, capDev bool
+	// committed ranges for the matched button.
+	var cmdS, cmdE, devS, devE int64 = -1, -1, -1, -1
 	matches := 0
 
-	top := func() string {
-		if len(stack) == 0 {
-			return ""
+	at := func(depth int) string { // element name `depth` levels from the top (0 = top)
+		if i := len(stack) - 1 - depth; i >= 0 {
+			return stack[i]
 		}
-		return stack[len(stack)-1]
+		return ""
 	}
 
 	for {
-		off := dec.InputOffset() // position before reading the next token
+		off := dec.InputOffset()
 		tok, err := dec.Token()
 		if err != nil {
 			break
@@ -41,31 +55,42 @@ func editCommandInMap(inner []byte, buttonKey, newCommand string) ([]byte, error
 		switch t := tok.(type) {
 		case xml.StartElement:
 			name := t.Name.Local
-			parent := top()
+			parent := at(0)
+			grand := at(1)
 			stack = append(stack, name)
 			switch name {
 			case "AbstractRemoteButton":
 				curButtonKey = ""
-				tentStart, tentEnd = -1, -1
+				cmdStart, cmdEnd, devStart, devEnd = -1, -1, -1, -1
 			case "CommandName":
 				if parent == "ButtonAction" {
-					tentStart = dec.InputOffset() // just after "<...CommandName>"
-					capturing = true
+					cmdStart, capCmd = dec.InputOffset(), true
+				}
+			case "Value":
+				// the primary ButtonAction's direct DeviceId Value (not FunctionId, not nested actions).
+				if parent == "DeviceId" && grand == "ButtonAction" {
+					devStart, capDev = dec.InputOffset(), true
 				}
 			}
 		case xml.CharData:
-			if top() == "ButtonKey" {
+			if at(0) == "ButtonKey" {
 				curButtonKey += string(t)
 			}
 		case xml.EndElement:
-			name := t.Name.Local
-			if name == "CommandName" && capturing {
-				tentEnd = off // position just before "</CommandName>" == end of text
-				capturing = false
-			}
-			if name == "AbstractRemoteButton" && curButtonKey == buttonKey && tentStart >= 0 {
-				spliceStart, spliceEnd = tentStart, tentEnd
-				matches++
+			switch t.Name.Local {
+			case "CommandName":
+				if capCmd {
+					cmdEnd, capCmd = off, false
+				}
+			case "Value":
+				if capDev {
+					devEnd, capDev = off, false
+				}
+			case "AbstractRemoteButton":
+				if curButtonKey == buttonKey {
+					cmdS, cmdE, devS, devE = cmdStart, cmdEnd, devStart, devEnd
+					matches++
+				}
 			}
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
@@ -80,10 +105,36 @@ func editCommandInMap(inner []byte, buttonKey, newCommand string) ([]byte, error
 		return nil, fmt.Errorf("harmony: button %q is ambiguous (%d matches)", buttonKey, matches)
 	}
 
+	// Collect the requested splices, then apply them in ascending offset order.
+	type splice struct {
+		start, end int64
+		text       string
+	}
+	var splices []splice
+	if newCommand != "" {
+		if cmdS < 0 {
+			return nil, fmt.Errorf("harmony: button %q has no primary CommandName to set", buttonKey)
+		}
+		splices = append(splices, splice{cmdS, cmdE, newCommand})
+	}
+	if newDevice != "" {
+		if devS < 0 {
+			return nil, fmt.Errorf("harmony: button %q primary action has no target DeviceId to retarget", buttonKey)
+		}
+		splices = append(splices, splice{devS, devE, newDevice})
+	}
+	if len(splices) == 2 && splices[0].start > splices[1].start {
+		splices[0], splices[1] = splices[1], splices[0]
+	}
+
 	var b bytes.Buffer
-	b.Write(inner[:spliceStart])
-	xml.EscapeText(&b, []byte(newCommand))
-	b.Write(inner[spliceEnd:])
+	var pos int64
+	for _, s := range splices {
+		b.Write(inner[pos:s.start])
+		xml.EscapeText(&b, []byte(s.text))
+		pos = s.end
+	}
+	b.Write(inner[pos:])
 	return b.Bytes(), nil
 }
 
@@ -262,10 +313,12 @@ func buildSaveActivitiesRequest(accountID string, activityInner []byte) string {
 		TempuriNS, idValueXML(accountID), xsiNS, DCActivity, string(activityInner))
 }
 
-// ButtonEdit is one button-command change to apply to a device's map.
+// ButtonEdit is one button binding change to apply to a device's map: the command, and optionally
+// a different target device (cross-device retarget — empty Device means leave the target as-is).
 type ButtonEdit struct {
 	ButtonKey string
 	Command   string
+	Device    string
 }
 
 // UpdateButtonCommands applies command changes to a device's button map via the full-fidelity
@@ -285,7 +338,7 @@ func (c *Client) UpdateButtonCommands(deviceID string, edits []ButtonEdit) error
 		return err
 	}
 	for _, e := range edits {
-		if inner, err = editCommandInMap(inner, e.ButtonKey, e.Command); err != nil {
+		if inner, err = editButtonAction(inner, e.ButtonKey, e.Device, e.Command); err != nil {
 			return err
 		}
 	}
